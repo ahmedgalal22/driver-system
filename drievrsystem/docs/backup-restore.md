@@ -28,8 +28,7 @@ Before a restore can be confirmed, Karta requires:
 - array payloads and matching record counts for every store;
 - plain-object records, valid key-path values, and no duplicate primary keys.
 
-Legacy format version 1 backups are rejected. They do not carry the complete
-restore-validation metadata required by the current restore policy.
+Only format version 2 is supported. Backups with any other format version are rejected.
 
 ## Restore safety
 

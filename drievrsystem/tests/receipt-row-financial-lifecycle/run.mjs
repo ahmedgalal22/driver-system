@@ -43,8 +43,7 @@ const effects = async rowId => {
     all,
     company: live.filter(entry => entry.reference_type === COMPANY && entry.effect === COMPANY),
     vehicle: live.filter(entry => entry.reference_type === VEHICLE && entry.effect === VEHICLE),
-    payment: live.filter(entry => entry.reference_type === PAYMENT && entry.effect === PAYMENT),
-    legacyVehicle: live.filter(entry => entry.reference_type === 'receipt_row_payment_vehicle') };
+    payment: live.filter(entry => entry.reference_type === PAYMENT && entry.effect === PAYMENT) };
 };
 const vehicleBalance = async id => cents((await FinancialService.rebuildVehicleBalance(id)).balance);
 const officeBalance = async () => cents((await FinancialService.getOfficeBalance(OFFICE.id)).balance);
@@ -55,7 +54,7 @@ const created = await FinancialService.createReceipt( payload([original]));
 const receiptId = created.receipt.id;
 let stored = (await DB.findByFields('receipt_rows', { receipt_id: receiptId }))[0];
 let state = await effects(stored.row_id);
-ok(stored.payment_status === 'unpaid' && state.company.length === 1 && state.vehicle.length === 1 && state.payment.length === 0 && state.legacyVehicle.length === 0,
+ok(stored.payment_status === 'unpaid' && state.company.length === 1 && state.vehicle.length === 1 && state.payment.length === 0,
   'creation writes exactly one company charge and one vehicle creation balance entry while unpaid');
 ok(state.company[0].type === 'withdraw' && state.company[0].amount === 11500 && state.company[0].vehicle_id === null,
   'creation office charge is withdraw net+sarf');
@@ -67,7 +66,7 @@ const initialVehicleId = state.vehicle[0].id;
 
 let result = await FinancialService.setReceiptRowPaymentStatus( stored.row_id, 'paid');
 state = await effects(stored.row_id);
-ok(result.changed && state.payment.length === 1 && state.vehicle.length === 1 && state.legacyVehicle.length === 0,
+ok(result.changed && state.payment.length === 1 && state.vehicle.length === 1,
   'unpaid to paid creates company payment only and retains vehicle creation entry');
 ok((await vehicleBalance(V1.id)) === 10000 && (await officeBalance()) === 0,
   'unpaid to paid changes office only and leaves vehicle balance unchanged');

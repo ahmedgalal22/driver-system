@@ -572,20 +572,15 @@ function formatSnapshotNumber(value) {
 function getSnapshotCellRawValue(row, col) {
   switch (col.key) {
     case 'kartano':
-      return row.kartano ?? row.kartaNo ?? row.karta ?? '';
+      return row.kartano ?? '';
     case 'date':
-      return row.date ?? row.rowdate ?? '';
+      return row.date ?? '';
     case 'data':
-      return row.data ?? row.driver ?? '';
+      return row.data ?? '';
     case 'owner':
       return row.owner_name ?? '';
-    case 'car': {
-      // Guard: skip UUID values that may have been stored in car/vehicle_plate
-      // fields in legacy data (vehicle_id leak).
-      const _carVal = row.car ?? row.carNo ?? row.vehicle_plate ?? row.vehicle_no ?? '';
-      if (typeof _carVal === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(_carVal)) return '';
-      return _carVal;
-    }
+    case 'car':
+      return row.car ?? '';
     case 'weight':
     case 'deficit':
       return row[col.key] ?? '';
@@ -594,7 +589,7 @@ function getSnapshotCellRawValue(row, col) {
     case 'loading':
       return row.loading ?? '';
     case 'taktik':
-      return row.taktik ?? row.direction ?? '';
+      return row.taktik ?? '';
     case 'type':
       return row.type ?? '';
     case 'noloon':
@@ -606,8 +601,6 @@ function getSnapshotCellRawValue(row, col) {
     case 'net':
       return row[col.key] ?? '';
     case 'payment_status':
-      // Persisted whitelist: 'paid' | 'unpaid'; legacy rows without the
-      // field read as unpaid (never a fabricated state).
       return row.payment_status === 'paid' ? 'paid' : 'unpaid';
     default:
       return '';

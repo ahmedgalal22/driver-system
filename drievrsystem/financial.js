@@ -64,8 +64,6 @@ const RECEIPT_ROW_VEHICLE_BALANCE_EFFECT = 'receipt_row_vehicle_balance';
 const PAYMENT_STATUS = Object.freeze({ UNPAID: 'unpaid', PAID: 'paid' });
 const RECEIPT_ROW_PAYMENT_COMPANY_REF_TYPE = 'receipt_row_payment_company';
 const RECEIPT_ROW_PAYMENT_COMPANY_EFFECT = 'receipt_row_payment_company';
-const LEGACY_RECEIPT_ROW_PAYMENT_VEHICLE_REF_TYPE = 'receipt_row_payment_vehicle';
-const LEGACY_RECEIPT_ROW_PAYMENT_VEHICLE_EFFECT = 'receipt_row_payment_vehicle';
 
 
 // ─── UUID GENERATOR ────────────────────────────────────────────────────────────
@@ -356,29 +354,15 @@ function _analyzeReceiptPaymentEffects(entries, rowId) {
     entry.reference_type === RECEIPT_ROW_PAYMENT_COMPANY_REF_TYPE
     && entry.effect === RECEIPT_ROW_PAYMENT_COMPANY_EFFECT
   );
-  const legacyVehicleLegs = active.filter(entry =>
-    entry.reference_type === LEGACY_RECEIPT_ROW_PAYMENT_VEHICLE_REF_TYPE
-    && entry.effect === LEGACY_RECEIPT_ROW_PAYMENT_VEHICLE_EFFECT
-  );
 
   return {
     state: companyLegs.length === 0 ? 'none' : companyLegs.length === 1 ? 'complete' : 'duplicate',
     companyLegs,
-    legacyVehicleLegs,
     activePaymentLegs: companyLegs,
   };
 }
 
-function _assertNoLegacyReceiptVehiclePaymentEffects(payment, operation, rowId) {
-  if (payment.legacyVehicleLegs.length === 0) return;
-  throw new Error(
-    `[FinancialService:${operation}] receipt row ${rowId} has legacy active vehicle payment effect(s). `
-    + 'No payout-status change was made; reconcile legacy accounting explicitly.'
-  );
-}
-
 function _assertNoActiveReceiptPaymentEffects(payment, operation, rowId) {
-  _assertNoLegacyReceiptVehiclePaymentEffects(payment, operation, rowId);
   if (payment.state === 'none') return;
   throw new Error(
     `[FinancialService:${operation}] receipt row ${rowId} has ${payment.state} active company payment effects; expected none.`
@@ -386,7 +370,6 @@ function _assertNoActiveReceiptPaymentEffects(payment, operation, rowId) {
 }
 
 function _assertCompleteReceiptPaymentCompanyEffect(payment, operation, row) {
-  _assertNoLegacyReceiptVehiclePaymentEffects(payment, operation, row.row_id);
   if (payment.state !== 'complete') {
     throw new Error(
       `[FinancialService:${operation}] receipt row ${row.row_id} has ${payment.state} active company payment effects; expected one.`
@@ -991,11 +974,10 @@ async function deleteReceipt(id) {
     for (const row of currentRows) {
       const payment = await _getReceiptPaymentPair(row.row_id, { tx });
       if (row.payment_status === PAYMENT_STATUS.PAID
-        || payment.state !== 'none'
-        || payment.legacyVehicleLegs.length > 0) {
+        || payment.state !== 'none') {
         throw new Error(
-          '[FinancialService:deleteReceipt] paid or legacy payment receipt row deletion requires approved lifecycle accounting. '
-          + 'Change the row to unpaid and reconcile legacy accounting first.'
+          '[FinancialService:deleteReceipt] paid receipt row deletion requires approved lifecycle accounting. '
+          + 'Change the row to unpaid first.'
         );
       }
 

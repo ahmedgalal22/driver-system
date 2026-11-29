@@ -2017,8 +2017,7 @@ async function _saveVehicleMaintenance() {
 // company names are resolved for display only; no ledger row is modified.
 async function _resolveVehicleLedgerPresentation(entries) {
   const receiptRowIds = [...new Set((entries || [])
-    .filter(entry => (entry.reference_type === 'receipt_row_vehicle_balance'
-      || entry.reference_type === 'receipt_row_payment_vehicle') && entry.reference_id)
+    .filter(entry => entry.reference_type === 'receipt_row_vehicle_balance' && entry.reference_id)
     .map(entry => String(entry.reference_id)))];
   const rows = await Promise.all(receiptRowIds.map(async (rowId) => {
     try { return await ReceiptRepository.getRowById(rowId); } catch (_) { return null; }
@@ -2029,7 +2028,6 @@ async function _resolveVehicleLedgerPresentation(entries) {
 
   return (entries || []).map(entry => (
     entry.reference_type === 'receipt_row_vehicle_balance'
-      || entry.reference_type === 'receipt_row_payment_vehicle'
   )
     ? { ...entry, receipt_payment_company_name: companyByRowId.get(String(entry.reference_id || '')) || '' }
     : entry);
@@ -2039,9 +2037,6 @@ function _vehicleLedgerDescription(entry) {
   const companyName = String(entry?.receipt_payment_company_name || '').trim();
   if (entry?.reference_type === 'receipt_row_vehicle_balance') {
     return companyName ? `إضافة كارتة للمركبة - ${companyName}` : 'إضافة كارتة للمركبة';
-  }
-  if (entry?.reference_type === 'receipt_row_payment_vehicle') {
-    return companyName ? `صرف كارتة قديم - ${companyName}` : 'صرف كارتة قديم';
   }
   return _ledgerNote(entry);
 }

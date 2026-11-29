@@ -860,18 +860,13 @@ const _RECEIPT_PRINT_COLS = Object.freeze([
 function _receiptPrintGetCellValue(row, colKey) {
   switch (colKey) {
     case 'kartano':
-      return row.kartano ?? row.kartaNo ?? row.karta ?? '';
+      return row.kartano ?? '';
     case 'date':
-      return row.date ?? row.rowdate ?? '';
+      return row.date ?? '';
     case 'data':
-      return row.data ?? row.driver ?? '';
-    case 'car': {
-      // Guard: skip UUID values that may have been stored in car/vehicle_plate
-      // fields in legacy data (vehicle_id leak).
-      const _carVal = row.car ?? row.vehicle_plate ?? row.carNo ?? row.vehicle_no ?? '';
-      if (typeof _carVal === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(_carVal)) return '';
-      return _carVal;
-    }
+      return row.data ?? '';
+    case 'car':
+      return row.car ?? '';
     case 'weight':
       return row.weight ?? '';
     case 'deficit':
@@ -879,7 +874,7 @@ function _receiptPrintGetCellValue(row, colKey) {
     case 'loading':
       return row.loading ?? '';
     case 'taktik':
-      return row.taktik ?? row.direction ?? '';
+      return row.taktik ?? '';
     case 'type':
       return row.type ?? '';
     case 'noloon':

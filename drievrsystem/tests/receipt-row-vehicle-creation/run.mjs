@@ -45,8 +45,7 @@ const effects = async rowId => {
     all,
     company: live.filter(entry => entry.reference_type === COMPANY && entry.effect === COMPANY),
     vehicle: live.filter(entry => entry.reference_type === VEHICLE && entry.effect === VEHICLE),
-    payment: live.filter(entry => entry.reference_type === PAYMENT && entry.effect === PAYMENT),
-    legacyVehicle: live.filter(entry => entry.reference_type === 'receipt_row_payment_vehicle') };
+    payment: live.filter(entry => entry.reference_type === PAYMENT && entry.effect === PAYMENT) };
 };
 const vehicleBalance = async id => cents((await FinancialService.rebuildVehicleBalance(id)).balance);
 const officeBalance = async () => cents((await FinancialService.getOfficeBalance(OFFICE.id)).balance);
@@ -57,7 +56,7 @@ const created = await FinancialService.createReceipt( payload([original]));
 const receiptId = created.receipt.id;
 let stored = (await DB.findByFields('receipt_rows', { receipt_id: receiptId }))[0];
 let state = await effects(stored.row_id);
-ok(stored.payment_status === 'unpaid' && state.company.length === 1 && state.vehicle.length === 1 && state.payment.length === 0 && state.legacyVehicle.length === 0,
+ok(stored.payment_status === 'unpaid' && state.company.length === 1 && state.vehicle.length === 1 && state.payment.length === 0,
   'creation writes exactly one company charge and one vehicle creation balance entry while unpaid');
 ok(state.company[0].type === 'withdraw' && state.company[0].amount === 11500 && state.company[0].vehicle_id === null,
   'creation office charge is withdraw net+sarf');
@@ -69,7 +68,7 @@ const initialVehicleId = state.vehicle[0].id;
 
 let result = await FinancialService.setReceiptRowPaymentStatus( stored.row_id, 'paid');
 state = await effects(stored.row_id);
-ok(result.changed && state.payment.length === 1 && state.vehicle.length === 1 && state.legacyVehicle.length === 0,
+ok(result.changed && state.payment.length === 1 && state.vehicle.length === 1,
   'unpaid to paid creates company payment only and retains vehicle creation entry');
 ok((await vehicleBalance(V1.id)) === 10000 && (await officeBalance()) === 0,
   'unpaid to paid changes office only and leaves vehicle balance unchanged');
@@ -189,23 +188,6 @@ ok(JSON.stringify(afterLateWriteFailure) === JSON.stringify(beforeLateWriteFailu
   && lateFailureRows.every(failureRow => !afterLateWriteFailure.receiptRows.some(saved => saved.row_id === failureRow.row_id))
   && lateFailureRows.every(failureRow => !afterLateWriteFailure.ledger.some(entry => entry.reference_id === failureRow.row_id)),
 'late receipt-creation failure rolls back receipt headers, rows, office charges, vehicle creation entries, and discovered load prices');
-
-console.log('\n— legacy vehicle payment protection —');
-const legacyRow = row({ kartano: 'VC-LEGACY' });
-const legacyReceipt = await FinancialService.createReceipt( payload([legacyRow]));
-const legacyStored = (await DB.findByFields('receipt_rows', { receipt_id: legacyReceipt.receipt.id }))[0];
-await DB.add('vehicle_ledger', { owner_id: OWNER, client_id: legacyStored.vehicle_id, client_type: 'vehicle',
-  vehicle_id: legacyStored.vehicle_id, type: 'deposit', amount: 10000,
-  reference_type: 'receipt_row_payment_vehicle', effect: 'receipt_row_payment_vehicle',
-  reference_id: legacyStored.row_id, date: legacyStored.date, applied_at: legacyStored.date,
-  is_reversed: false });
-const legacyBefore = await effects(legacyStored.row_id);
-ok(await rejects(() => FinancialService.setReceiptRowPaymentStatus( legacyStored.row_id, 'paid')),
-  'legacy vehicle payment entry blocks status transition without reinterpretation');
-const legacyAfter = await effects(legacyStored.row_id);
-ok(JSON.stringify(legacyBefore) === JSON.stringify(legacyAfter)
-  && (await DB.getById('receipt_rows', legacyStored.row_id)).payment_status === 'unpaid',
-  'legacy status block leaves ledger and receipt status unchanged');
 
 console.log('\n— creation-effect invariant protection —');
 const missingCreationRow = row({ kartano: 'VC-MISSING-CREATION' });
