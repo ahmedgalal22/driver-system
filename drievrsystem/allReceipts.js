@@ -29,7 +29,6 @@ const STATE = {
 };
 
 function createFilterState() {
-  const range = getLast30DaysRange();
   return {
     global: '',
     owner: '',
@@ -39,8 +38,8 @@ function createFilterState() {
     vehicle: '',
     karta: '',
     type: '',
-    from: range.from,
-    to: range.to,
+    from: '',
+    to: '',
   };
 }
 
@@ -84,14 +83,6 @@ function fmtMoney(value) { // delegated to Money.fmt
 
 function toNumber(value) {
   return Number(value) || 0;
-}
-
-function getLast30DaysRange() {
-  const today = new Date();
-  const to = DateUtils.toLocalDate(today);
-  const fromDate = new Date(today);
-  fromDate.setDate(fromDate.getDate() - 89);
-  return { from: DateUtils.toLocalDate(fromDate), to };
 }
 
 function normalizeDate(value) {
