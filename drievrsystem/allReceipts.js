@@ -467,7 +467,7 @@ function renderReceiptsControls() {
         <span>إلى</span>
         <input data-filter-tab="receipts" data-filter-key="to" type="date" value="${esc(f.to)}" />
       </label>
-      <button type="button" data-action="apply-filter" data-tab="receipts" class="apply-btn apply-btn--receipts">تطبيق</button>
+      <button type="button" data-action="clear-date-filter" data-tab="receipts" class="apply-btn apply-btn--receipts">تفريغ التاريخ</button>
       <button type="button" data-action="print-filtered" data-tab="receipts" class="pdf-btn">📄 تصدير PDF</button>
       <button type="button" data-action="export-excel-filtered" data-tab="receipts" class="excel-btn">📊 تصدير Excel</button>
     </div>
@@ -1406,7 +1406,11 @@ function bindPageEvents() {
     if (actionBtn) {
       const tab = actionBtn.dataset.tab || 'receipts';
       const action = actionBtn.dataset.action;
-      if (action === 'apply-filter') {
+      if (action === 'clear-date-filter') {
+        STATE.filters[tab].from = '';
+        STATE.filters[tab].to = '';
+        STATE.filters[tab].date = '';
+        renderShell();
         renderAll();
         return;
       }

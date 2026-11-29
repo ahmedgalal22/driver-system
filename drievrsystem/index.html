@@ -197,7 +197,6 @@
                   </div>
                   <button type="button" id="kartaResetDateFilter" class="btn driver-details-reset-karta-date">مسح التاريخ</button>
                 </div>
-                <button type="button" id="settleUnsettledKartasBtn" data-action="settle-unsettled-kartas" class="btn driver-details-settle-action hidden">تسوية عام</button>
               </div>
             </div>
             <p id="kartaDateFilterMessage" class="driver-details-karta-date-message hidden" role="status" aria-live="polite"></p>
@@ -207,11 +206,14 @@
               <!-- Populated dynamically by JS -->
             </div>
 
-            <!-- Driver Karta settlement state tabs. The default is unsettled rows. -->
-            <div class="driver-details-status-tabs" role="group" aria-label="تصفية الكارتات حسب التسوية">
-              <button type="button" data-action="karta-status-filter" data-filter="unsettled" class="tab-btn active-purple" aria-pressed="true">لم يتم تسويته</button>
-              <button type="button" data-action="karta-status-filter" data-filter="settled" class="tab-btn" aria-pressed="false">تمت تسويته</button>
-              <button type="button" data-action="karta-status-filter" data-filter="all" class="tab-btn" aria-pressed="false">الكل</button>
+            <!-- Driver Karta settlement state tabs + general settlement button. -->
+            <div class="driver-details-karta-toolbar">
+              <div class="driver-details-status-tabs" role="group" aria-label="تصفية الكارتات حسب التسوية">
+                <button type="button" data-action="karta-status-filter" data-filter="unsettled" class="tab-btn active-purple" aria-pressed="true">لم يتم تسويته</button>
+                <button type="button" data-action="karta-status-filter" data-filter="settled" class="tab-btn" aria-pressed="false">تمت تسويته</button>
+                <button type="button" data-action="karta-status-filter" data-filter="all" class="tab-btn" aria-pressed="false">الكل</button>
+              </div>
+              <button type="button" id="settleUnsettledKartasBtn" data-action="settle-unsettled-kartas" class="btn driver-details-settle-action hidden">تسوية عام</button>
             </div>
 
             <!-- Kartas Table -->

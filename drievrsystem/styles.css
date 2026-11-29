@@ -4238,6 +4238,15 @@ input[type="number"] {
 }
 .driver-details-status-tabs .tab-btn.active-purple { color: #ffffff; border-color: #1f5d8b; background: #1f5d8b; }
 
+.driver-details-karta-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
 .driver-details-filters {
   display: grid;
   grid-template-columns: repeat(2, minmax(130px, 1fr)) minmax(180px, 1.4fr) auto;
