@@ -96,7 +96,7 @@ async function run() {
       mainCapitalTreasury: [{ id: 'capital-1', amount: 5000, type: 'deposit', deleted_at: null }],
     });
 
-    const backup = await createBackupSnapshot(db, { canonicalStoreNames: canonical, exportedBy: 'admin' });
+    const backup = await createBackupSnapshot(db, { canonicalStoreNames: canonical });
     const validated = validateBackupSnapshot(db, clone(backup), { canonicalStoreNames: canonical });
     assert(backup._meta.formatVersion === 2, 'format v2 export created');
     assert(backup._meta.storeNames.length === canonical.length, 'every canonical active store exported, including empties');

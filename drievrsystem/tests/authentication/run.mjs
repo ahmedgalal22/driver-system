@@ -19,6 +19,10 @@ async function rejects(fn) { try { await fn(); return false; } catch { return tr
 
 await DB.init();
 
+console.log('\n— fixed admin ID enforcement —');
+ok(await rejects(() => AuthRepository.saveAdminCredentials({ id: 'admin2', password_hash: 'fixture' })), 'rejects save with non-admin id');
+ok(!(await DB.getById('adminCredentials', 'admin')) && !(await DB.getById('adminCredentials', 'admin2')), 'no credential created after rejected save');
+
 console.log('\n— first run and sessions —');
 await AuthService.login('admin123');
 const adminCredentials = await DB.getById('adminCredentials', 'admin');

@@ -163,7 +163,6 @@ function _entryFromKeyAndValue(key, value) {
 export async function createBackupSnapshot(db, {
   canonicalStoreNames,
   exportedAt,
-  exportedBy,
 } = {}) {
   const storeNames = getActiveStoreNames(db, canonicalStoreNames);
   const tx = db.transaction(storeNames, 'readonly');
@@ -192,7 +191,6 @@ export async function createBackupSnapshot(db, {
       databaseName: db.name,
       databaseVersion: db.version,
       exportedAt: exportedAt || new Date().toISOString(),
-      exportedBy: exportedBy || 'unknown',
       storeNames,
       recordCounts,
     },
@@ -207,9 +205,6 @@ export function validateBackupSnapshot(db, backup, { canonicalStoreNames } = {})
 
   const meta = backup._meta;
   if (meta.formatVersion !== BACKUP_FORMAT_VERSION) {
-    if (meta.formatVersion === 1 || meta.version === 1) {
-      throw _error('legacy format version 1 is not supported because it lacks complete restore-validation metadata.');
-    }
     throw _error(`unsupported backup format version: ${String(meta.formatVersion)}.`);
   }
   if (meta.entryFormat !== BACKUP_ENTRY_FORMAT) throw _error('backup entry format is unsupported.');

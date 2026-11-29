@@ -7,7 +7,10 @@ export const AuthRepository = {
     return DBProvider.get('adminCredentials', ADMIN_ID);
   },
   async saveAdminCredentials(payload) {
-    const record = payload && payload.id ? payload : { ...payload, id: ADMIN_ID };
+    if (payload && 'id' in payload && payload.id !== ADMIN_ID) {
+      throw new Error('[AuthRepository] only admin credential id is allowed');
+    }
+    const record = { ...payload, id: ADMIN_ID };
     if (!record.password_hash) throw new Error('[AuthRepository] password_hash is required');
     // Use put semantics: if exists, update; else add.
     const existing = await DBProvider.get('adminCredentials', ADMIN_ID);

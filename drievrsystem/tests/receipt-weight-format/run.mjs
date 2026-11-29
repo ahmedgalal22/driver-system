@@ -215,7 +215,6 @@ const editHarness = new Function('document','Money','calculateWeightTotal','calc
   const OwnersModule = {getAllOwners:async()=>[editClient], getOwnerById:async(id)=>id===editClient.id ? editClient : null};
   const VehiclesModule = {resolveVehicle:async()=>({id:'vehicle',plate:'V1',owner_id:editClient.id})};
   const ClientRepository = {};
-  const _currentUsername = ()=>'test';
   const _receiptLoadDriverOptions = async()=>{};
   const ensureReceiptArrowRow = ()=>{};
   const attachKeyboardNav = ()=>{};
@@ -336,7 +335,6 @@ const projection = new Function('Money',`${allFn('_persistedRowToPageRow')}; ret
 let officeRows=[];
 const officeSummary = new Function('Money','calculateWeightTotal','getRows',`
  const _calcWeight=calculateWeightTotal;
- const _requireUsername=()=>{};
  const getOffices=async()=>[{id:'office',name:'Office'}];
  const ReceiptRepository={getAll:async()=>[{id:'receipt'}]};
  const _resolveRange=()=>null;

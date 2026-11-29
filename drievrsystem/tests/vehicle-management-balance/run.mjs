@@ -74,13 +74,13 @@ const legacyOwner = await ClientRepository.saveOwner({
   name: '333 ص ي' });
 ok((await ClientRepository.getVehiclesByPlate(legacyOwner.vehicle_number)).length === 0,
   'fixture begins as a Vehicle Management row with no physical vehicles-store record');
-const resolveDetailVehicle = new Function('ClientRepository', '_currentUsername', 'sessionStorage', `
+const resolveDetailVehicle = new Function('ClientRepository', 'sessionStorage', `
   ${extractFn(SRC, '_normalizePlate')}
   ${extractFn(SRC, 'resolveVehicle')}
   ${extractFn(SRC, '_readRestoredVehicleId')}
   ${extractFn(SRC, '_resolveDetailVehicle')}
   return _resolveDetailVehicle;
-`)(ClientRepository, () => U, { getItem: () => null });
+`)(ClientRepository, { getItem: () => null });
 const openedVehicle = await resolveDetailVehicle(legacyOwner, null);
 const restoredVehicle = await resolveDetailVehicle(legacyOwner, openedVehicle.id);
 ok(openedVehicle && openedVehicle.id && openedVehicle.plate === legacyOwner.vehicle_number

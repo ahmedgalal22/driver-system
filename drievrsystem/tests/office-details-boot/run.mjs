@@ -33,7 +33,6 @@ if (!scenario) {
 const { installIDB } = await import('./idb-shim.mjs');
 installIDB();
 
-const USERNAME = 'admin';
 let failures = 0;
 function ok(condition, label) {
   console.log(`${condition ? 'PASS' : 'FAIL'}  ${label}`);

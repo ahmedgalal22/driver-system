@@ -281,7 +281,6 @@ async function _exportFullBackup() {
     const snapshot = await createBackupSnapshot(db, {
       canonicalStoreNames: _backupCanonicalStoreNames(),
       exportedAt: DateUtils.nowLocal(),
-      exportedBy: 'admin',
     });
     // Validate the exact JSON representation that will be downloaded. This
     // rejects values that JSON would omit or transform before any download is requested.
