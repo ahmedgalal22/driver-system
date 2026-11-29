@@ -10,6 +10,7 @@ import {
 } from './receipts.js';
 import { printHTML, buildPrintDocument } from './printEngine.js';
 import { ExcelService } from './excelService.js';
+import { AuthModule } from './auth.js';
 import { ReceiptRepository } from './services/receiptRepository.js';
 import { ReceiptReadRepository } from './services/receiptReadRepository.js';
 import { DateUtils } from './dateUtils.js';
@@ -41,6 +42,15 @@ function createFilterState() {
     from: '',
     to: '',
   };
+}
+
+function _requireSession() {
+  const session = AuthModule.getSession();
+  if (!session) {
+    window.location.href = 'login.html';
+    return null;
+  }
+  return session;
 }
 
 function getPage() {
