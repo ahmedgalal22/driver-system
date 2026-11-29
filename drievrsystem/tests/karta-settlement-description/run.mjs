@@ -10,7 +10,6 @@ const { DB } = await import('./database.js');
 const { FinancialService } = await import('./financial.js');
 const { ClientRepository } = await import('./services/clientRepository.js');
 
-const U = 'karta-description-tester';
 let failures = 0;
 const ok = (condition, label) => {
   console.log(`${condition ? 'PASS' : 'FAIL'}  ${label}`);
@@ -33,8 +32,8 @@ const FINANCIAL_SRC = readFileSync('./financial.js', 'utf8');
 await DB.init();
 
 const OWNER_ID = uuid();
-const DRIVER = { id: uuid(), username: U, name: 'أحمد محمد', phone: null };
-const VEHICLE = { id: uuid(), username: U, plate: '123 أ ب', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
+const DRIVER = { id: uuid(), name: 'أحمد محمد', phone: null };
+const VEHICLE = { id: uuid(), plate: '123 أ ب', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
 await ClientRepository.saveDriver(DRIVER);
 await ClientRepository.saveVehicle(VEHICLE);
 
@@ -54,16 +53,14 @@ const kartaRow = {
   advance: 0,
   weight: 0, deficit: 0, officeAmount: 0, discount: 0, add: 10,
   net: 10,
-  sarf: 0,
-};
+  sarf: 0 };
 await FinancialService.createReceipt( {
   receipt_date: '2026-08-10',
   client_id: OWNER_ID,
   client_type: 'owner',
   client_name: 'مالك اختبار',
   total: 10,
-  rows: [kartaRow],
-});
+  rows: [kartaRow] });
 
 const before = await FinancialService.rebuildVehicleBalance(VEHICLE.id);
 const creationBeforeSettle = activeOf(await DB.getByIndex('vehicle_ledger', 'by_reference_id', kartaRow.row_id))
@@ -80,8 +77,7 @@ const createdSettlement = await FinancialService.createKartaSettlement( {
   vehicle_id: VEHICLE.id,
   amount: 50,
   date: '2026-08-10',
-  note: 'ملاحظة تسوية السائق',
-});
+  note: 'ملاحظة تسوية السائق' });
 
 ok(createdSettlement.settlement_reference_id === kartaRow.row_id && createdSettlement.row_id === kartaRow.row_id,
   'single settlement returns the persisted receipt-row settlement identity');

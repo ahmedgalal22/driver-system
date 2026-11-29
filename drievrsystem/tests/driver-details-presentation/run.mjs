@@ -60,8 +60,7 @@ const renderLedger = new Function('document', '_dateLabel', '_fmt', '_ledgerNote
 renderLedger([{
   date: '2026-10-10', amount: 125.5, running_balance: 300.75,
   note: 'إيداع تشغيل', reference_id: 'internal-reference-id',
-  reference_type: 'manual_driver_balance', effect: 'manual_driver_balance', type: 'deposit',
-}]);
+  reference_type: 'manual_driver_balance', effect: 'manual_driver_balance', type: 'deposit' }]);
 const renderedRow = tbody.innerHTML;
 ok((renderedRow.match(/<td\b/g) || []).length === 5,
   'each rendered Driver Details ledger row has exactly five cells');
@@ -109,8 +108,7 @@ const classList = {
   toggle(name, enabled) {
     if (name === 'driver-details-balance-value--positive') this.positive = !!enabled;
     if (name === 'driver-details-balance-value--negative') this.negative = !!enabled;
-  },
-};
+  } };
 const identityElements = new Map([
   ['driverDetailsName', { textContent: '' }],
   ['driverDetailsPhone', { textContent: '' }],

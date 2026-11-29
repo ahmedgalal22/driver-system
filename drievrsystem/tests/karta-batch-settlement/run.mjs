@@ -7,7 +7,6 @@ const { DB } = await import('./database.js');
 const { FinancialService } = await import('./financial.js');
 const { ClientRepository } = await import('./services/clientRepository.js');
 
-const U = 'karta-batch-settlement-tester';
 let failures = 0;
 const ok = (condition, label) => {
   console.log(`${condition ? 'PASS' : 'FAIL'}  ${label}`);
@@ -27,11 +26,11 @@ const DATABASE_SRC = readFileSync('./database.js', 'utf8');
 await DB.init();
 
 const OWNER_ID = uuid();
-const DRIVER_A = { id: uuid(), username: U, name: 'السائق أ', phone: null };
-const DRIVER_B = { id: uuid(), username: U, name: 'السائق ب', phone: null };
-const VA = { id: uuid(), username: U, plate: '111 أ ب', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
-const VB = { id: uuid(), username: U, plate: '333 ج د', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
-const VC = { id: uuid(), username: U, plate: '777 هـ و', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
+const DRIVER_A = { id: uuid(), name: 'السائق أ', phone: null };
+const DRIVER_B = { id: uuid(), name: 'السائق ب', phone: null };
+const VA = { id: uuid(), plate: '111 أ ب', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
+const VB = { id: uuid(), plate: '333 ج د', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
+const VC = { id: uuid(), plate: '777 هـ و', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
 await ClientRepository.saveDriver(DRIVER_A);
 await ClientRepository.saveDriver(DRIVER_B);
 await ClientRepository.saveVehicle(VA);
@@ -47,8 +46,7 @@ const mkRow = ({ row_id = uuid(), driver = DRIVER_A, vehicle = VA, price = null,
   driver_price: 44,
   driver_settlement_price: price,
   loading: 'طنطا', destination: 'القاهرة', office: null,
-  advance: 0, weight: 0, deficit: 0, officeAmount: 0, discount: 0, add: 10, net: 10, sarf: 0, kartano,
-});
+  advance: 0, weight: 0, deficit: 0, officeAmount: 0, discount: 0, add: 10, net: 10, sarf: 0, kartano });
 
 async function createRows(rows) {
   const receiptId = uuid();
@@ -59,8 +57,7 @@ async function createRows(rows) {
     client_type: 'owner',
     client_name: 'مالك اختبار',
     total: rows.length * 10,
-    rows,
-  });
+    rows });
   return rows;
 }
 
@@ -152,8 +149,7 @@ const ALREADY = mkRow({ vehicle: VC, price: 50, kartano: 'ALREADY' });
 const FRESH = mkRow({ vehicle: VC, price: 500, kartano: 'FRESH' });
 await createRows([ALREADY, FRESH]);
 await FinancialService.createKartaSettlement( {
-  row_id: ALREADY.row_id, driver_id: DRIVER_A.id, vehicle_id: VC.id, amount: 50, date: '2026-09-30', note: 'تسوية فردية قائمة',
-});
+  row_id: ALREADY.row_id, driver_id: DRIVER_A.id, vehicle_id: VC.id, amount: 50, date: '2026-09-30', note: 'تسوية فردية قائمة' });
 const alreadyLegsBefore = await activeByRow(ALREADY.row_id);
 const mixed = await FinancialService.createKartaSettlementBatch( DRIVER_A.id, [ALREADY.row_id, FRESH.row_id]);
 ok(mixed.settled_count === 1 && mixed.skipped_row_ids.includes(ALREADY.row_id)
@@ -175,8 +171,7 @@ await DB.add('receipt_rows', {
   advance: 0,
   net: 1000,
   sarf: 0,
-  payment_status: 'unpaid',
-});
+  payment_status: 'unpaid' });
 const beforeMissingFailure = await DB.getAll('vehicle_ledger', {}, { includeDeleted: true });
 ok(await rejects(() => FinancialService.createKartaSettlementBatch( DRIVER_A.id, [VALID.row_id, MISSING_VEHICLE.row_id])),
   'positive-price row without vehicle rejects the entire batch');
@@ -247,7 +242,7 @@ ok(FINANCIAL_SRC.includes('async function createKartaSettlement(data)')
   && FINANCIAL_SRC.includes('async function updateKartaSettlement(data)')
   && FINANCIAL_SRC.includes('async function createKartaSettlementBatch(driverId, rowIds)'),
   'existing single-row Karta settlement APIs remain alongside the batch API');
-ok(DATABASE_SRC.includes('const DB_VERSION = 17;')
+ok(DATABASE_SRC.includes('const DB_VERSION = 1;')
   && !DATABASE_SRC.includes('batch_id')
   && !DATABASE_SRC.includes('batches'),
   'batch_id is ledger metadata only; no DB version, store, or index was added');
@@ -256,7 +251,7 @@ console.log('\n— driver movements refresh after settlement —');
 // Exercise the actual handler, filter, and renderer with the real financial
 // service and IndexedDB shim. Only browser DOM/dialogs and Karta loading are doubles.
 const { Money } = await import('./money.js');
-const refreshDriver = { id: uuid(), username: U, name: 'Refresh driver' };
+const refreshDriver = { id: uuid(), name: 'Refresh driver' };
 await ClientRepository.saveDriver(refreshDriver);
 const firstRefreshRow = mkRow({ driver: refreshDriver, vehicle: VA, price: 50 });
 await createRows([firstRefreshRow]);
@@ -264,8 +259,7 @@ const elements = {
   driverTransactionsBody: { innerHTML: '' },
   driverFromDate: { value: '' },
   driverToDate: { value: '' },
-  driverSearchQuery: { value: '' },
-};
+  driverSearchQuery: { value: '' } };
 const document = { getElementById: id => elements[id] || null };
 const alerts = [];
 let ledgerReads = 0;
@@ -279,20 +273,18 @@ const service = {
   async getDriverLedger(...args) {
     ledgerReads++;
     return FinancialService.getDriverLedger(...args);
-  },
-};
+  } };
 const slice = (start, end) => {
   const from = ENTITIES_SRC.indexOf(start);
   const to = ENTITIES_SRC.indexOf(end, from);
   if (from < 0 || to < 0) throw new Error(`Missing UI source: ${start}`);
   return ENTITIES_SRC.slice(from, to);
 };
-const ui = new Function('FinancialService', 'Money', 'document', 'driverId', 'username', 'alerts', 'loadKartas', `
+const ui = new Function('FinancialService', 'Money', 'document', 'driverId', 'alerts', 'loadKartas', `
   let _driverLedgerCache = [];
   let selectedDriver = driverId;
   let _currentKartas = [];
   const _getCurrentDriverId = () => selectedDriver;
-  const _currentUsername = () => username;
   const _hasActiveKartaDateFilter = () => false;
   const _eligibleUnsettledKartasForBatch = () => _currentKartas.filter(k =>
     k.status === 'unsettled' && Number(k.driver_settlement_price) > 0);
@@ -311,9 +303,8 @@ const ui = new Function('FinancialService', 'Money', 'document', 'driverId', 'us
     loadKartas: _loadDriverKartasTab,
     cache: () => _driverLedgerCache,
     filter: _applyDriverFilters,
-    selected: () => selectedDriver,
-  };
-`)(service, Money, document, refreshDriver.id, U, alerts, async id => {
+    selected: () => selectedDriver };
+`)(service, Money, document, refreshDriver.id, alerts, async id => {
   kartaReloads++;
   return FinancialService.getDriverKartas(id);
 });

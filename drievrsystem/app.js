@@ -142,13 +142,9 @@ async function boot() {
   try {
     await AuthModule.initialize();
     const session = AuthModule.getSession();
-    if (!session) {
+    if (!session || !session.authenticated) {
       window.location.href = 'login.html';
       return;
-    }
-
-    if (!session || session.username !== 'admin') {
-      throw new Error('Valid admin session is required');
     }
 
     await DB.init();
@@ -166,8 +162,7 @@ async function boot() {
     let restored = false;
 
     if (lastPage === 'officeDetailsPage' && ctx?.officeId && typeof window.showOfficeDetails === 'function') {
-      // Session state can outlive an office deleted in another session, a clean
-      // database reset, or a backup import. Validate the saved id before
+      // Page state can outlive a deleted record or a backup import. Validate the saved id before
       // invoking the strict Office Details entry point, which must still throw
       // for an explicit invalid navigation.
       const office = await OfficesModule.getOfficeDetails(ctx.officeId);

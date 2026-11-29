@@ -8,7 +8,6 @@ const { FinancialService } = await import('./financial.js');
 const { ClientRepository } = await import('./services/clientRepository.js');
 
 const SRC = readFileSync('./entities.src.js', 'utf8');
-const U = 'vehicle-management-balance-tester';
 let failures = 0;
 const ok = (condition, label) => {
   console.log(`${condition ? 'PASS' : 'FAIL'}  ${label}`);
@@ -48,16 +47,14 @@ console.log('\n— authoritative per-vehicle balance isolation —');
 await DB.init();
 const OWNER_A = uuid();
 const OWNER_B = uuid();
-const V1 = { id: uuid(), username: U, plate: '111 أ ب', owner_id: OWNER_A, owner_name: '111 أ ب' };
-const V2 = { id: uuid(), username: U, plate: '222 ج د', owner_id: OWNER_B, owner_name: '222 ج د' };
+const V1 = { id: uuid(), plate: '111 أ ب', owner_id: OWNER_A, owner_name: '111 أ ب' };
+const V2 = { id: uuid(), plate: '222 ج د', owner_id: OWNER_B, owner_name: '222 ج د' };
 await ClientRepository.saveVehicle(V1);
 await ClientRepository.saveVehicle(V2);
 await FinancialService.createManualVehicleBalanceEntry( {
-  vehicle_id: V1.id, entry_type: 'deposit', amount: 100, date: '2026-08-10', note: 'إيداع V1',
-});
+  vehicle_id: V1.id, entry_type: 'deposit', amount: 100, date: '2026-08-10', note: 'إيداع V1' });
 await FinancialService.createManualVehicleBalanceEntry( {
-  vehicle_id: V2.id, entry_type: 'withdraw', amount: 40, date: '2026-08-10', note: 'سحب V2',
-});
+  vehicle_id: V2.id, entry_type: 'withdraw', amount: 40, date: '2026-08-10', note: 'سحب V2' });
 
 const ownerFinancialsFn = new Function('ClientRepository', 'FinancialService', `
   ${extractFn(SRC, '_getVehicleOwnerListFinancials')}
@@ -73,11 +70,8 @@ ok(b1 === 100 && b2 === -40 && f1.vehicle_id === V1.id && f2.vehicle_id === V2.i
 console.log('\n— Vehicle Details opening from a management row without a vehicles-store record —');
 const OWNER_C = uuid();
 const legacyOwner = await ClientRepository.saveOwner({
-  id: OWNER_C,
-  username: U,
-  vehicle_number: '333 ص ي',
-  name: '333 ص ي',
-});
+  id: OWNER_C, vehicle_number: '333 ص ي',
+  name: '333 ص ي' });
 ok((await ClientRepository.getVehiclesByPlate(legacyOwner.vehicle_number)).length === 0,
   'fixture begins as a Vehicle Management row with no physical vehicles-store record');
 const resolveDetailVehicle = new Function('ClientRepository', '_currentUsername', 'sessionStorage', `

@@ -9,7 +9,6 @@ const { FinancialService } = await import('./financial.js');
 const { ClientRepository } = await import('./services/clientRepository.js');
 const { DateUtils } = await import('./dateUtils.js');
 
-const U = 'payment-status-tester';
 const CREATION = 'receipt_row_company_charge';
 const COMPANY = 'receipt_row_payment_company';
 const VEHICLE = 'receipt_row_vehicle_balance';
@@ -26,19 +25,17 @@ const active = entries => entries.filter(entry => entry.is_reversed === false &&
 
 await DB.init();
 const OWNER = uuid();
-const OFFICE = { id: uuid(), username: U, name: 'شركة الحالة', phone: null };
-const VEHICLE_REC = { id: uuid(), username: U, plate: '123 أ ب', owner_id: OWNER, owner_name: 'مالك اختبار' };
+const OFFICE = { id: uuid(), name: 'شركة الحالة', phone: null };
+const VEHICLE_REC = { id: uuid(), plate: '123 أ ب', owner_id: OWNER, owner_name: 'مالك اختبار' };
 await DB.add('offices', OFFICE);
 await ClientRepository.saveVehicle(VEHICLE_REC);
 const row = {
   _type: 'data', row_id: uuid(), owner_id: OWNER, owner_name: 'مالك اختبار',
   driver_id: null, vehicle_id: VEHICLE_REC.id, vehicle_plate: VEHICLE_REC.plate,
   driver_price: 0, loading: 'طنطا', destination: 'القاهرة', office: OFFICE.name,
-  advance: 0, weight: 0, deficit: 0, officeAmount: 0, discount: 0, add: 86, net: 11, sarf: 75, date: DateUtils.todayLocal(), payment_status: 'paid',
-};
+  advance: 0, weight: 0, deficit: 0, officeAmount: 0, discount: 0, add: 86, net: 11, sarf: 75, date: DateUtils.todayLocal(), payment_status: 'paid' };
 const created = await FinancialService.createReceipt( {
-  receipt_date: DateUtils.todayLocal(), client_id: OWNER, client_type: 'owner', client_name: 'مالك اختبار', total: 11, rows: [row],
-});
+  receipt_date: DateUtils.todayLocal(), client_id: OWNER, client_type: 'owner', client_name: 'مالك اختبار', total: 11, rows: [row] });
 const stored = (await DB.findByFields('receipt_rows', { receipt_id: created.receipt.id }))[0];
 const entries = async () => DB.getByIndex('vehicle_ledger', 'by_reference_id', stored.row_id);
 const effects = async () => {
@@ -47,8 +44,7 @@ const effects = async () => {
     all,
     creation: active(all).filter(entry => entry.effect === CREATION && entry.reference_type === CREATION),
     company: active(all).filter(entry => entry.effect === COMPANY && entry.reference_type === COMPANY),
-    vehicle: active(all).filter(entry => entry.effect === VEHICLE && entry.reference_type === VEHICLE),
-  };
+    vehicle: active(all).filter(entry => entry.effect === VEHICLE && entry.reference_type === VEHICLE) };
 };
 const vehicleCents = async () => Math.round((await FinancialService.rebuildVehicleBalance(VEHICLE_REC.id)).balance * 100);
 const companyCents = async () => Math.round((await FinancialService.getOfficeBalance(OFFICE.id)).balance * 100);

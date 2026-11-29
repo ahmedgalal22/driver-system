@@ -148,8 +148,8 @@ await assert.rejects(()=>ExcelService.importReceiptRows(new File()), /وزن م 
 // Actual IndexedDB-shim persistence and ledger lifecycle with new calculated net.
 const U='test', owner='owner', vehicle='vehicle', office='office', rowId='row-1';
 await DB.init();
-await DB.add('vehicles',{id:vehicle,username:U,plate:'V1',owner_id:owner});
-await DB.add('offices',{id:office,username:U,name:'Office'});
+await DB.add('vehicles',{id:vehicle, plate:'V1',owner_id:owner});
+await DB.add('offices',{id:office, name:'Office'});
 const row = {row_id:rowId, _type:'data', owner_id:owner, vehicle_id:vehicle, vehicle_plate:'V1', office:'Office', weight:10, weight2:7, deficit:200, weightTotal:weight(a), driver_price:a.noloon, advance:a.ohda, officeAmount:a.officeAmount, discount:a.discount, add:a.add, sarf:a.sarf, net:net(a)};
 const payload={client_id:owner,client_type:'owner',client_name:'Client',receipt_date:'2026-07-01',total:totals([a]).total,rows:[row]};
 const result=await FinancialService.createReceipt(payload);
@@ -181,14 +181,12 @@ const inputs = () => ({
   _value:'', dataset:{}, listeners:{},
   get value(){return this._value;}, set value(v){this._value=String(v);},
   addEventListener(type, handler){this.listeners[type]=handler;},
-  dispatch(type){this.listeners[type]?.call(this,{type});},
-});
+  dispatch(type){this.listeners[type]?.call(this,{type});} });
 const tbody = {
   rows:[],
   set innerHTML(_value){this.rows=[];},
   appendChild(row){this.rows.push(row);},
-  querySelectorAll(){return this.rows;},
-};
+  querySelectorAll(){return this.rows;} };
 const elements = {receiptDate:inputs(),clientInput:inputs(),totalAmount:{textContent:''},rowCount:{textContent:''},receiptTableBody:tbody};
 const editDocument = {
   getElementById(id){return elements[id] || null;},
@@ -205,10 +203,8 @@ const editDocument = {
           if(name) fields.set(name,inputs());
         }
       },
-      querySelector(selector){return fields.get(selector.replace(/^\./,'')) || null;},
-    };
-  },
-};
+      querySelector(selector){return fields.get(selector.replace(/^\./,'')) || null;} };
+  } };
 const editHarness = new Function('document','Money','calculateWeightTotal','calculateRowNet','calculateReceiptTotals','FinancialService','ReceiptReadRepository','editClient','ExcelService','isSeparatorRow', `
   const ROW_TYPES = {DATA:'data', SEPARATOR:'separator'};
   const ROW_PAYMENT = {PENDING:'pending'};

@@ -31,23 +31,15 @@ const DB = (() => {
   // ─── CONFIGURATION ──────────────────────────────────────────────────────────
 
   const DB_NAME    = 'Operating System';
-  const DB_VERSION = 17;             // v17: first data-preserving lifecycle release; canonical v16 schema is validated in place.
+  const DB_VERSION = 1;
 
-  /**
-   * Frozen source contract for the only supported in-place migration: v16 → v17.
-   * Each entry: { name, keyPath, autoIncrement, indexes }
-   * indexes: [{ name, keyPath, options }]
-   */
-  const V16_SCHEMA = {
+  const STORES = {
 
-    users: {
-      name: 'users',
+    adminCredentials: {
+      name: 'adminCredentials',
       keyPath: 'id',
-      autoIncrement: true,
-      indexes: [
-        { name: 'by_username', keyPath: 'username', options: { unique: true } },
-        { name: 'by_deleted',  keyPath: 'deleted_at' },
-      ],
+      autoIncrement: false,
+      indexes: [],
     },
 
     vehicles: {
@@ -109,8 +101,7 @@ const DB = (() => {
 
     /**
      * receipts: dispatch/payment documents (كارتات).
-     * UUID keyPath. Money fields stored as integer cents. No user-facing
-     * numbering — the internal UUID (`id`) is the only identifier.
+     * UUID keyPath. Money fields stored as integer cents.
      */
     receipts: {
       name: 'receipts',
@@ -163,8 +154,7 @@ const DB = (() => {
 
     /**
      * mainCapitalTreasury: owner primary capital book for the embedded
-     * Dashboard section. It is intentionally separate from vehicle_ledger
-     * and the removed standalone treasury page.
+     * Dashboard section. It is intentionally separate from vehicle_ledger.
      */
     mainCapitalTreasury: {
       name          : 'mainCapitalTreasury',
@@ -176,12 +166,7 @@ const DB = (() => {
       ],
     },
 
-
   };
-
-  // v17 intentionally retains the v16 logical schema. Future versions must add
-  // their own explicit source/target contracts rather than mutating this one.
-  const STORES = V16_SCHEMA;
 
   // ─── INTERNAL STATE ──────────────────────────────────────────────────────────
 
@@ -190,18 +175,8 @@ const DB = (() => {
 
   // ─── SCHEMA LIFECYCLE ────────────────────────────────────────────────────────
 
-  function _same_key_path(actual, expected) {
-    if (Array.isArray(actual) || Array.isArray(expected)) {
-      return Array.isArray(actual)
-        && Array.isArray(expected)
-        && actual.length === expected.length
-        && actual.every((part, index) => part === expected[index]);
-    }
-    return actual === expected;
-  }
-
   function _schema_error(message) {
-    return new Error(`[DB:migration] ${message}`);
+    return new Error(`[DB] ${message}`);
   }
 
   function _create_schema_for_fresh_database(db, schema) {
@@ -216,82 +191,16 @@ const DB = (() => {
     }
   }
 
-  function _validate_store_definition(upgradeTx, storeDef) {
-    const store = upgradeTx.objectStore(storeDef.name);
-    if (!_same_key_path(store.keyPath, storeDef.keyPath)) {
-      throw _schema_error(
-        `Store "${storeDef.name}" keyPath is incompatible; expected ${JSON.stringify(storeDef.keyPath)}.`
-      );
-    }
-    if (store.autoIncrement !== Boolean(storeDef.autoIncrement)) {
-      throw _schema_error(
-        `Store "${storeDef.name}" autoIncrement is incompatible; expected ${Boolean(storeDef.autoIncrement)}.`
-      );
-    }
-
-    const expectedIndexes = new Map((storeDef.indexes || []).map(indexDef => [indexDef.name, indexDef]));
-    for (const indexDef of expectedIndexes.values()) {
-      if (!store.indexNames.contains(indexDef.name)) {
-        throw _schema_error(`Store "${storeDef.name}" is missing required index "${indexDef.name}".`);
-      }
-      const index = store.index(indexDef.name);
-      const expectedOptions = indexDef.options || {};
-      if (!_same_key_path(index.keyPath, indexDef.keyPath)
-        || index.unique !== Boolean(expectedOptions.unique)
-        || index.multiEntry !== Boolean(expectedOptions.multiEntry)) {
-        throw _schema_error(
-          `Index "${storeDef.name}.${indexDef.name}" is incompatible with the frozen v16 contract.`
-        );
-      }
-    }
-
-    // Extra indexes can alter write constraints or query behavior. Preserve them
-    // untouched and stop instead of silently accepting, deleting, or repairing.
-    for (const indexName of Array.from(store.indexNames)) {
-      if (!expectedIndexes.has(indexName)) {
-        throw _schema_error(
-          `Store "${storeDef.name}" has unsupported extra index "${indexName}"; no data was changed.`
-        );
-      }
-    }
-  }
-
-  /**
-   * v16 → v17 is deliberately validation-only. It must not create, delete,
-   * clear, or rewrite stores, indexes, or records.
-   */
-  function migrateV16ToV17(db, upgradeTx) {
-    const expectedStores = new Set(Object.values(V16_SCHEMA).map(storeDef => storeDef.name));
-    for (const storeDef of Object.values(V16_SCHEMA)) {
-      if (!db.objectStoreNames.contains(storeDef.name)) {
-        throw _schema_error(`Missing required v16 store "${storeDef.name}"; no data was changed.`);
-      }
-      _validate_store_definition(upgradeTx, storeDef);
-    }
-
-    // Unknown stores do not change canonical-store write constraints. Leave them
-    // intact and visible for assessment; do not delete or recreate them.
-    const extras = Array.from(db.objectStoreNames).filter(name => !expectedStores.has(name));
-    if (extras.length > 0) {
-      console.warn(`[DB:migration] Preserving unsupported extra object store(s): ${extras.join(', ')}.`);
-    }
-  }
-
   function _run_upgrade(event) {
     const db = event.target.result;
-    const upgradeTx = event.target.transaction;
     const oldVersion = event.oldVersion;
 
     if (oldVersion === 0) {
       _create_schema_for_fresh_database(db, STORES);
-      return null;
-    }
-    if (oldVersion === 16) {
-      migrateV16ToV17(db, upgradeTx);
-      return null;
+      return;
     }
     throw _schema_error(
-      `Unsupported source schema version ${oldVersion}. No data was changed; use a compatible build and assess migration support.`
+      `Existing database version ${oldVersion} is not supported by this build. No data was changed. Delete the IndexedDB database "${DB_NAME}" manually (DevTools → Application → IndexedDB → Delete, or clear site data) and reload to create a fresh database.`
     );
   }
 
@@ -323,8 +232,6 @@ const DB = (() => {
       request.onsuccess = (event) => {
         const openedDb = event.target.result;
         if (settled) {
-          // A blocked request can succeed later, after its caller has already
-          // received an actionable error. Do not revive that failed init path.
           openedDb.close();
           return;
         }
@@ -412,11 +319,6 @@ const DB = (() => {
     return Date.now();
   }
 
-  /**
-   * Inject required timestamp fields on every record.
-   * Single-admin: no ownership attribution, only timestamps.
-   * For users store, validates admin username and session match (preserving hardening).
-   */
   function _inject_timestamps(payload, isNew) {
     const now = Date.now();
     const next = { ...payload };
@@ -426,44 +328,6 @@ const DB = (() => {
       next.deleted_at = null;
     }
     return next;
-  }
-
-  function _assertUsersAddPayload(payload, storeName, meta) {
-    if (storeName !== 'users') return;
-    // Users store requires admin session for any write
-    if (!meta || meta.username !== 'admin') {
-      throw new Error('[DB] only the admin account is supported');
-    }
-    // Read payload.username once for inject check (counts as first getter read).
-    let rawUsername;
-    let hasUsername = false;
-    try {
-      hasUsername = payload != null && typeof payload === 'object' && 'username' in payload;
-      if (hasUsername) rawUsername = payload.username;
-    } catch (err) {
-      throw new Error('[DB] username must match session user');
-    }
-    if (hasUsername) {
-      // Inject check: payload username must match session username
-      if (rawUsername !== meta.username) {
-        throw new Error('[DB] username must match session user');
-      }
-      if (rawUsername !== 'admin') {
-        throw new Error('[DB] only the admin account is supported');
-      }
-    }
-  }
-
-  function _assertAdminAccount(storeName, record) {
-    if (storeName === 'users' && record?.username !== 'admin') {
-      throw new Error('[DB] only the admin account is supported');
-    }
-  }
-
-  function _assertAccountPatch(storeName, patch) {
-    if (storeName === 'users' && patch && 'username' in patch && patch.username !== 'admin') {
-      throw new Error('[DB] only the admin account is supported');
-    }
   }
 
   function _mergeUpdate(existing, patch) {
@@ -500,7 +364,6 @@ const DB = (() => {
   /**
    * DB.getAll(store, filters?)
    * Returns all non-deleted records.
-   * filters: optional plain object { field: value } for simple equality checks.
    */
   async function getAll(storeName, filters = null) {
     await _ensure_ready();
@@ -508,7 +371,6 @@ const DB = (() => {
     const { store } = _open_tx(storeName, 'readonly');
     const all = await _req(store.getAll());
 
-    // Always exclude soft-deleted records
     let result = all.filter((r) => r.deleted_at === null);
 
     if (filters) {
@@ -543,7 +405,7 @@ const DB = (() => {
     _assert_ready();
 
     const { store } = _open_tx(storeName, 'readonly');
-    const index      = store.index(indexName);   // throws NotFoundError if schema is wrong — correct behaviour
+    const index      = store.index(indexName);
 
     const queryValue = Array.isArray(value) ? IDBKeyRange.only(value) : value;
     const all        = await _req(index.getAll(queryValue));
@@ -553,8 +415,6 @@ const DB = (() => {
 
   /**
    * DB.findByFields(store, filters, options?)
-   * Structured equality filtering without predicate functions.
-   * options.includeDeleted: include soft-deleted records (default false)
    */
   async function findByFields(storeName, filters = {}, options = {}) {
     if (typeof arguments[1] === 'function') {
@@ -576,14 +436,11 @@ const DB = (() => {
   /**
    * DB.add(store, payload)
    * Inserts a new record. Injects timestamp fields automatically.
-   * Returns the saved record (including auto-generated id).
    */
-  async function add(storeName, payload, meta) {
+  async function add(storeName, payload) {
     await _ensure_ready();
     _assert_ready();
-    _assertUsersAddPayload(payload, storeName, meta);
     const record    = _inject_timestamps(payload, true);
-    _assertAdminAccount(storeName, record);
     const { store } = _open_tx(storeName, 'readwrite');
     const id        = await _req(store.add(record));
 
@@ -593,13 +450,8 @@ const DB = (() => {
   /**
    * DB.update(store, id, patch)
    * Merges patch into the existing record. Updates updated_at.
-   * Returns the updated record.
-   * ⚠️ For financial records, call through FinancialService (reverse + reapply).
-   *
-   * FIX: get() + put() share ONE readwrite transaction — no race condition window.
    */
-  async function update(storeName, id, patch, meta) {
-    _assertAccountPatch(storeName, patch);
+  async function update(storeName, id, patch) {
     await _ensure_ready();
     _assert_ready();
     return new Promise((resolve, reject) => {
@@ -621,10 +473,6 @@ const DB = (() => {
         }
 
         const merged = _mergeUpdate(existing, patch);
-        if (storeName === 'users' && merged.username !== 'admin') {
-          tx.abort();
-          return reject(_wrap_error('update', '[DB] only the admin account is supported'));
-        }
         const updated = _inject_timestamps(merged, false);
         const putReq  = store.put(updated);
 
@@ -640,12 +488,8 @@ const DB = (() => {
   /**
    * DB.delete(store, id)
    * Soft-delete: sets deleted_at to current timestamp.
-   * Returns the deleted record snapshot.
-   * ⚠️ For financial records, call through FinancialService (reverse + reapply).
-   *
-   * FIX: get() + put() share ONE readwrite transaction — no race condition window.
    */
-  async function softDelete(storeName, id, meta) {
+  async function softDelete(storeName, id) {
     await _ensure_ready();
     _assert_ready();
     return new Promise((resolve, reject) => {
@@ -673,10 +517,6 @@ const DB = (() => {
           deleted_at: now,
         };
 
-        if (storeName === 'users' && deleted.username !== 'admin') {
-          tx.abort();
-          return reject(_wrap_error('delete', '[DB] only the admin account is supported'));
-        }
         const putReq = store.put(deleted);
 
         putReq.onsuccess = () => resolve(deleted);
@@ -701,8 +541,6 @@ const DB = (() => {
 
   /**
    * Callback transaction API.
-   * Keep reads and writes inside this callback so Phase 2 can map it directly
-   * to one SQL transaction with locked reads.
    */
   async function transactionCallback(callback, meta) {
     if (typeof callback !== 'function') {
@@ -739,7 +577,6 @@ const DB = (() => {
         if (!storeNames.includes(storeName)) {
           throw new Error(`[DB.transaction] Store "${storeName}" was not opened in this transaction.`);
         }
-        // This can throw if store does not exist (should have been validated above, but keep consistent)
         return tx.objectStore(storeName);
       }
 
@@ -819,18 +656,7 @@ const DB = (() => {
 
         async add(storeName, payload) {
           try {
-            // Users-store inject validation includes getter/Proxy traps
-            _assertUsersAddPayload(payload, storeName, meta);
-            let staged;
-            try {
-              staged = _inject_timestamps(payload, true);
-            } catch (e) {
-              throw e;
-            }
-            // Validate admin account after staging (second read for changing getters)
-            if (storeName === 'users' && staged?.username !== 'admin') {
-              throw new Error('[DB] only the admin account is supported');
-            }
+            const staged = _inject_timestamps(payload, true);
             const id = await txReq(txStore(storeName).add(staged), `tx:add:${storeName}`);
             return { ...staged, id };
           } catch (err) {
@@ -841,9 +667,6 @@ const DB = (() => {
 
         async update(storeName, id, patch, options = {}) {
           try {
-            if (storeName === 'users' && patch && 'username' in patch && patch.username !== 'admin') {
-              throw new Error('[DB] only the admin account is supported');
-            }
             const store = txStore(storeName);
             const existing = await txReq(store.get(id), `tx:update:get:${storeName}`);
             if (!existing) {
@@ -852,21 +675,8 @@ const DB = (() => {
             if (options?.includeDeleted !== true && existing.deleted_at !== null) {
               throw _wrap_error('tx:update', `Record ${id} is soft-deleted`);
             }
-            let merged;
-            try {
-              merged = _mergeUpdate(existing, patch);
-            } catch (e) {
-              throw e;
-            }
-            if (storeName === 'users' && merged?.username !== 'admin') {
-              throw new Error('[DB] only the admin account is supported');
-            }
-            let updated;
-            try {
-              updated = _inject_timestamps(merged, false);
-            } catch (e) {
-              throw e;
-            }
+            const merged = _mergeUpdate(existing, patch);
+            const updated = _inject_timestamps(merged, false);
             await txReq(store.put(updated), `tx:update:put:${storeName}`);
             return updated;
           } catch (err) {
@@ -877,9 +687,6 @@ const DB = (() => {
 
         async delete(storeName, id, patch = null) {
           try {
-            if (storeName === 'users' && patch && 'username' in patch && patch.username !== 'admin') {
-              throw new Error('[DB] only the admin account is supported');
-            }
             const store = txStore(storeName);
             const existing = await txReq(store.get(id), `tx:delete:get:${storeName}`);
             if (!existing) {
@@ -889,20 +696,12 @@ const DB = (() => {
               throw _wrap_error('tx:delete', `Record ${id} already deleted`);
             }
             const now = _now();
-            let deleted;
-            try {
-              deleted = {
-                ...existing,
-                ...(patch || {}),
-                updated_at: now,
-                deleted_at: now,
-              };
-            } catch (e) {
-              throw e;
-            }
-            if (storeName === 'users' && deleted?.username !== 'admin') {
-              throw new Error('[DB] only the admin account is supported');
-            }
+            const deleted = {
+              ...existing,
+              ...(patch || {}),
+              updated_at: now,
+              deleted_at: now,
+            };
             await txReq(store.put(deleted), `tx:delete:put:${storeName}`);
             return deleted;
           } catch (err) {
@@ -977,21 +776,18 @@ const DB = (() => {
 
       if (!ops || ops.length === 0) return resolve([]);
 
-      // Collect unique store names required
       const normalizedOps = ops.map((o) => ({
         ...o,
         op: o.op || o.type,
       }));
       const storeNames = [...new Set(normalizedOps.map((o) => o.store))];
 
-      // Validate all store names exist
       for (const name of storeNames) {
         if (!_db.objectStoreNames.contains(name)) {
           return reject(new Error(`[DB] Invalid store: ${name}`));
         }
       }
 
-      // Open a single multi-store readwrite transaction
       const tx = _db.transaction(storeNames, 'readwrite');
 
       const results = [];
@@ -1002,7 +798,6 @@ const DB = (() => {
 
       function runNext() {
         if (currentOpIndex >= normalizedOps.length) {
-          // All ops scheduled — tx.oncomplete will resolve
           return;
         }
 
@@ -1016,16 +811,14 @@ const DB = (() => {
         }
 
         let request;
-        let staged; // record to be stored (before IDB assigns id)
+        let staged;
 
         try {
           switch (op.op) {
 
           case 'add': {
             try {
-              _assertUsersAddPayload(op.payload, op.store, meta);
               staged = _inject_timestamps(op.payload, true);
-              _assertAdminAccount(op.store, staged);
             } catch (err) {
               tx.abort();
               return reject(_wrap_error('transaction:add', err));
@@ -1061,12 +854,6 @@ const DB = (() => {
                 tx.abort();
                 return reject(_wrap_error('transaction:update', `Record ${op.id} not found in ${op.store}`));
               }
-              try {
-                _assertAccountPatch(op.store, op.patch);
-              } catch (err) {
-                tx.abort();
-                return reject(_wrap_error('transaction:update', err));
-              }
 
               let merged;
               try {
@@ -1074,10 +861,6 @@ const DB = (() => {
               } catch (err) {
                 tx.abort();
                 return reject(_wrap_error('transaction:update', err));
-              }
-              if (op.store === 'users' && merged.username !== 'admin') {
-                tx.abort();
-                return reject(_wrap_error('transaction:update', '[DB] only the admin account is supported'));
               }
               let updated;
               try {
@@ -1110,7 +893,6 @@ const DB = (() => {
           }
 
           case 'delete': {
-            // soft-delete
             let getReq;
             try {
               getReq = store.get(op.id);
@@ -1124,12 +906,6 @@ const DB = (() => {
                 tx.abort();
                 return reject(_wrap_error('transaction:delete', `Record ${op.id} not found in ${op.store}`));
               }
-              try {
-                _assertAccountPatch(op.store, op.patch);
-              } catch (err) {
-                tx.abort();
-                return reject(_wrap_error('transaction:delete', err));
-              }
               let deleted;
               try {
                 const now = _now();
@@ -1142,10 +918,6 @@ const DB = (() => {
               } catch (err) {
                 tx.abort();
                 return reject(_wrap_error('transaction:delete', err));
-              }
-              if (op.store === 'users' && deleted.username !== 'admin') {
-                tx.abort();
-                return reject(_wrap_error('transaction:delete', '[DB] only the admin account is supported'));
               }
               let putReq;
               try {
@@ -1195,7 +967,6 @@ const DB = (() => {
 
       tx.oncomplete = () => resolve(results);
 
-      // Kick off
       runNext();
     });
   }
@@ -1211,7 +982,6 @@ const DB = (() => {
 
   /**
    * DB.dump(store?) — returns ALL records including soft-deleted.
-   * For debugging only. Strip before production.
    */
   async function dump(storeName) {
     if (location.hostname !== 'localhost') {
@@ -1242,7 +1012,7 @@ const DB = (() => {
     if (_db) { _db.close(); _db = null; }
     return new Promise((resolve, reject) => {
       const req = indexedDB.deleteDatabase(DB_NAME);
-      req.onsuccess = () => { console.warn('[DB] Database nuked.'); resolve(); };
+      req.onsuccess = () => { console.warn('[DB] Database nuked.'); resolve(); }
       req.onerror   = () => reject(req.error);
     });
   }
@@ -1250,29 +1020,19 @@ const DB = (() => {
   // ─── EXPORT ──────────────────────────────────────────────────────────────────
 
   return Object.freeze({
-    // Lifecycle
     init,
-
-    // CRUD — these names NEVER change (Phase 2 replaces internals only)
     getAll,
     getById,
     getByIndex,
     findByFields,
     add,
     update,
-    delete: softDelete,   // alias: DB.delete()
+    delete: softDelete,
     hardDelete,
     transaction,
-
-    // Dev tools
     dump,
     nuke,
-
-    // Schema reference (read-only)
     STORES,
-
-    // Internal DB instance accessor — used by backup system only.
-    // NOT part of the public CRUD API. Does NOT change in MySQL migration.
     get _db() { return _db; },
   });
 

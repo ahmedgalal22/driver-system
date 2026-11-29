@@ -10,7 +10,6 @@ const { FinancialService } = await import('./financial.js');
 const { ClientRepository } = await import('./services/clientRepository.js');
 const { ReceiptRepository } = await import('./services/receiptRepository.js');
 
-const U = 'vehicle-maintenance-tester';
 let failures = 0;
 const ok = (condition, label) => {
   console.log(`${condition ? 'PASS' : 'FAIL'}  ${label}`);
@@ -40,16 +39,16 @@ await DB.init();
 
 const OWNER_ID = uuid();
 const DRIVER_ID = uuid();
-const OFFICE = { id: uuid(), username: U, name: 'شركة صيانة الاختبار', phone: null };
-const V1 = { id: uuid(), username: U, plate: '111 ص ي', owner_id: OWNER_ID, owner_name: 'مالك الصيانة' };
-const V2 = { id: uuid(), username: U, plate: '222 ص ي', owner_id: OWNER_ID, owner_name: 'مالك الصيانة' };
+const OFFICE = { id: uuid(), name: 'شركة صيانة الاختبار', phone: null };
+const V1 = { id: uuid(), plate: '111 ص ي', owner_id: OWNER_ID, owner_name: 'مالك الصيانة' };
+const V2 = { id: uuid(), plate: '222 ص ي', owner_id: OWNER_ID, owner_name: 'مالك الصيانة' };
 await DB.add('offices', OFFICE);
-await ClientRepository.saveDriver({ id: DRIVER_ID, username: U, name: 'سائق الصيانة', phone: null });
+await ClientRepository.saveDriver({ id: DRIVER_ID, name: 'سائق الصيانة', phone: null });
 await ClientRepository.saveVehicle(V1);
 await ClientRepository.saveVehicle(V2);
 
 console.log('\n— no schema/store or standalone Treasury regression —');
-ok(DB_SRC.includes('const DB_VERSION = 17;') && !DB.STORES.maintenance && !/name\s*:\s*'maintenance'/.test(DB_SRC),
+ok(DB_SRC.includes('const DB_VERSION = 1;') && !DB.STORES.maintenance && !/name\s*:\s*'maintenance'/.test(DB_SRC),
   'maintenance adds no IndexedDB store and retains the approved DB schema');
 ok(!existsSync('./treasury.js') && !existsSync('./services/treasuryRepository.js')
    && !ENTITIES_SRC.includes('treasuryPage') && !FINANCIAL_SRC.includes('treasury:changed'),
@@ -71,13 +70,10 @@ await FinancialService.createReceipt( {
     _type: 'data', row_id: rowId, owner_id: OWNER_ID, owner_name: 'مالك الصيانة',
     driver_id: DRIVER_ID, driver_name: 'سائق الصيانة', vehicle_id: V1.id,
     vehicle_plate: V1.plate, driver_price: 0, loading: 'طنطا', destination: 'القاهرة',
-    office: OFFICE.name, advance: 0, weight: 0, deficit: 0, officeAmount: 0, discount: 0, add: 1000, net: 1000, sarf: 0,
-  }],
-});
+    office: OFFICE.name, advance: 0, weight: 0, deficit: 0, officeAmount: 0, discount: 0, add: 1000, net: 1000, sarf: 0 }] });
 await FinancialService.setReceiptRowPaymentStatus( rowId, 'paid');
 await FinancialService.createKartaSettlement( {
-  row_id: rowId, driver_id: DRIVER_ID, vehicle_id: V1.id, amount: 50, date: '2026-08-29', note: 'تسوية اختبار',
-});
+  row_id: rowId, driver_id: DRIVER_ID, vehicle_id: V1.id, amount: 50, date: '2026-08-29', note: 'تسوية اختبار' });
 const officeBefore = await FinancialService.getOfficeBalance(OFFICE.id);
 const driverBefore = await FinancialService.getDriverBalance(DRIVER_ID);
 const kartaLegsBefore = (await DB.getByIndex('vehicle_ledger', 'by_reference_id', rowId))
@@ -95,8 +91,7 @@ const maintenance = await FinancialService.createManualVehicleBalanceEntry( {
   maintenance_quantity: 4,
   amount: 800,
   date: '2026-08-29',
-  note: '',
-});
+  note: '' });
 const maintenanceRaw = (await DB.getByIndex('vehicle_ledger', 'by_reference_id', maintenance.reference_id))[0];
 ok(maintenanceRaw.type === 'withdraw'
    && maintenanceRaw.reference_type === 'manual_vehicle_balance'
@@ -132,8 +127,7 @@ const emptyQuantityMaintenance = await FinancialService.createManualVehicleBalan
   maintenance_quantity: null,
   amount: 25,
   date: '2026-08-29',
-  note: '',
-});
+  note: '' });
 const emptyQuantityRaw = (await DB.getByIndex('vehicle_ledger', 'by_reference_id', emptyQuantityMaintenance.reference_id))[0];
 ok(emptyQuantityRaw.maintenance_quantity === null && emptyQuantityRaw.amount === 2500 && (await cents(V1.id)) === 12500,
   'empty quantity is accepted and persisted as null while amount remains the total withdrawal');
@@ -143,8 +137,7 @@ const emptyQuantityEdited = await FinancialService.updateVehicleMaintenanceEntry
   maintenance_quantity: null,
   amount: 30,
   date: '2026-08-30',
-  note: '',
-});
+  note: '' });
 const emptyQuantityEditRaw = (await DB.getByIndex('vehicle_ledger', 'by_reference_id', emptyQuantityEdited.reference_id))[0];
 ok(emptyQuantityEditRaw.maintenance_quantity === null && emptyQuantityEditRaw.amount === 3000
    && (await cents(V1.id)) === 12000,
@@ -168,12 +161,10 @@ ok(!(await FinancialService.getVehicleLedger(V1.id)).filter(isActiveMaintenance)
 console.log('\n— atomic edit: reverse old entry and create one corrected entry —');
 const original = await FinancialService.createManualVehicleBalanceEntry( {
   vehicle_id: V1.id, entry_type: 'withdraw', maintenance_type: 'جاز', maintenance_quantity: 4,
-  amount: 800, date: '2026-08-29', note: '',
-});
+  amount: 800, date: '2026-08-29', note: '' });
 const amountEdited = await FinancialService.updateVehicleMaintenanceEntry( original.reference_id, {
   vehicle_id: V1.id, maintenance_type: 'فلاتر', maintenance_quantity: 5,
-  amount: 900, date: '2026-08-30', note: '',
-});
+  amount: 900, date: '2026-08-30', note: '' });
 const originalAudit = (await DB.getByIndex('vehicle_ledger', 'by_reference_id', original.reference_id))[0];
 const v1ActiveMaintenance = (await FinancialService.getVehicleLedger(V1.id)).filter(isActiveMaintenance);
 ok(originalAudit.is_reversed === true && amountEdited.reference_id !== original.reference_id,
@@ -187,8 +178,7 @@ ok((await cents(V1.id)) === 5000,
 
 const vehicleEdited = await FinancialService.updateVehicleMaintenanceEntry( amountEdited.reference_id, {
   vehicle_id: V2.id, maintenance_type: 'صيانة مخصصة', maintenance_quantity: 6,
-  amount: 123, date: '2026-08-31', note: 'ملاحظة مخصصة',
-});
+  amount: 123, date: '2026-08-31', note: 'ملاحظة مخصصة' });
 const amountEditAudit = (await DB.getByIndex('vehicle_ledger', 'by_reference_id', amountEdited.reference_id))[0];
 const v1AfterMove = (await FinancialService.getVehicleLedger(V1.id)).filter(isActiveMaintenance);
 const v2AfterMove = (await FinancialService.getVehicleLedger(V2.id)).filter(isActiveMaintenance);
@@ -202,8 +192,7 @@ ok((await cents(V1.id)) === 95000 && (await cents(V2.id)) === -12300,
 
 console.log('\n— existing manual vehicle behavior and UI contracts —');
 const ordinaryManual = await FinancialService.createManualVehicleBalanceEntry( {
-  vehicle_id: V2.id, entry_type: 'deposit', amount: 20, date: '2026-08-31', note: 'إيداع يدوي قائم',
-});
+  vehicle_id: V2.id, entry_type: 'deposit', amount: 20, date: '2026-08-31', note: 'إيداع يدوي قائم' });
 ok(ordinaryManual.type === 'deposit' && !('maintenance_type' in ordinaryManual)
    && !('maintenance_quantity' in ordinaryManual) && (await cents(V2.id)) === -10300,
   'existing manual vehicle deposits continue unchanged when maintenance metadata is absent');
@@ -277,8 +266,7 @@ console.log('\n— local maintenance suggestion behavior —');
 const suggestionClassState = {
   hidden: true,
   add(name) { if (name === 'hidden') this.hidden = true; },
-  remove(name) { if (name === 'hidden') this.hidden = false; },
-};
+  remove(name) { if (name === 'hidden') this.hidden = false; } };
 const suggestionBox = { classList: suggestionClassState, innerHTML: '' };
 const typeInput = { id: 'vehicleMaintenanceType', value: '', focusCalls: 0, focus() { this.focusCalls++; } };
 const listenerMap = new Map();
@@ -289,8 +277,7 @@ const suggestionDocument = {
     if (id === 'vehicleMaintenanceType') return typeInput;
     return null;
   },
-  addEventListener(type, listener) { listenerMap.set(type, listener); },
-};
+  addEventListener(type, listener) { listenerMap.set(type, listener); } };
 const renderSuggestions = new Function('document', 'MAINTENANCE_TYPE_SUGGESTIONS', `
   ${extractFunction(ENTITIES_SRC, '_renderMaintenanceTypeSuggestions')}
   return _renderMaintenanceTypeSuggestions;
@@ -309,8 +296,7 @@ const suggestionTarget = {
     if (selector === '#vehicleMaintenanceTypeSuggestions') return this;
     if (selector === '[data-action="select-maintenance-type"]') return { dataset: { value: 'زيت' } };
     return null;
-  },
-};
+  } };
 await listenerMap.get('click')({ target: suggestionTarget });
 ok(typeInput.value === 'زيت' && suggestionClassState.hidden && typeInput.focusCalls === 0,
   'selecting a suggestion fills the input and closes the dropdown without refocusing/reopening it');

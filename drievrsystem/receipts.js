@@ -326,12 +326,8 @@ async function getVehiclesByPlate(plate) {
   return ClientRepository.getVehiclesByPlate(p);
 }
 
-async function getOfficesForUser() {
-  return OfficesService.getOffices();
-}
-
 async function getOffices() {
-  return getOfficesForUser();
+  return OfficesService.getOffices();
 }
 
 // ─── SYNC company load details (hamola) from receipt rows ───────────────────

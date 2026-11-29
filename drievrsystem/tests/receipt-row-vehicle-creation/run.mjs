@@ -5,7 +5,6 @@ const { DB } = await import('./database.js');
 const { FinancialService } = await import('./financial.js');
 const { ClientRepository } = await import('./services/clientRepository.js');
 
-const U = 'vehicle-creation-lifecycle';
 const COMPANY = 'receipt_row_company_charge';
 const VEHICLE = 'receipt_row_vehicle_balance';
 const PAYMENT = 'receipt_row_payment_company';
@@ -20,9 +19,9 @@ const cents = value => Math.round(Number(value) * 100);
 
 await DB.init();
 const OWNER = uuid();
-const OFFICE = { id: uuid(), username: U, name: 'Office C', phone: null };
-const V1 = { id: uuid(), username: U, plate: 'C-1', owner_id: OWNER, owner_name: 'Owner C' };
-const V2 = { id: uuid(), username: U, plate: 'C-2', owner_id: OWNER, owner_name: 'Owner C' };
+const OFFICE = { id: uuid(), name: 'Office C', phone: null };
+const V1 = { id: uuid(), plate: 'C-1', owner_id: OWNER, owner_name: 'Owner C' };
+const V2 = { id: uuid(), plate: 'C-2', owner_id: OWNER, owner_name: 'Owner C' };
 await DB.add('offices', OFFICE);
 await ClientRepository.saveVehicle(V1);
 await ClientRepository.saveVehicle(V2);
@@ -32,12 +31,10 @@ const row = (over = {}) => ({
   vehicle_id: V1.id, vehicle_plate: V1.plate, driver_price: 1, driver_settlement_price: null,
   kartano: 'VC-1', date: '2026-03-10', loading: 'طنطا', destination: 'القاهرة',
   office: OFFICE.name, advance: 0, net: 100, sarf: 15, weight: 115, weight2: 0,
-  deficit: 0, officeAmount: 0, discount: 0, add: 0, ...over,
-});
+  deficit: 0, officeAmount: 0, discount: 0, add: 0, ...over });
 const payload = (rows, over = {}) => ({
   receipt_date: over.receipt_date || '2026-03-10', client_id: OWNER, client_type: 'owner',
-  client_name: 'Owner C', total: rows.reduce((sum, item) => sum + Number(item.net || 0), 0), rows, ...over,
-});
+  client_name: 'Owner C', total: rows.reduce((sum, item) => sum + Number(item.net || 0), 0), rows, ...over });
 const active = rows => rows.filter(entry => entry.is_reversed === false && entry.deleted_at === null);
 const entries = async rowId => DB.findByFields(
   'vehicle_ledger', { reference_id: rowId }, { includeDeleted: true }
@@ -49,8 +46,7 @@ const effects = async rowId => {
     company: live.filter(entry => entry.reference_type === COMPANY && entry.effect === COMPANY),
     vehicle: live.filter(entry => entry.reference_type === VEHICLE && entry.effect === VEHICLE),
     payment: live.filter(entry => entry.reference_type === PAYMENT && entry.effect === PAYMENT),
-    legacyVehicle: live.filter(entry => entry.reference_type === 'receipt_row_payment_vehicle'),
-  };
+    legacyVehicle: live.filter(entry => entry.reference_type === 'receipt_row_payment_vehicle') };
 };
 const vehicleBalance = async id => cents((await FinancialService.rebuildVehicleBalance(id)).balance);
 const officeBalance = async () => cents((await FinancialService.getOfficeBalance(OFFICE.id)).balance);
@@ -161,8 +157,7 @@ const snapshotReceiptCreationStores = async () => ({
   receipts: await DB.getAll('receipts'),
   receiptRows: await DB.getAll('receipt_rows'),
   ledger: await DB.getAll('vehicle_ledger'),
-  loadPrices: await DB.getAll('loadPrices'),
-});
+  loadPrices: await DB.getAll('loadPrices') });
 const lateFailureRows = [
   row({ kartano: 'VC-FAIL-1', loading: 'مسار فشل متأخر', destination: 'وجهة فشل متأخر' }),
   row({ kartano: 'VC-FAIL-2', loading: 'مسار فشل متأخر', destination: 'وجهة فشل متأخر' }),
@@ -199,13 +194,11 @@ console.log('\n— legacy vehicle payment protection —');
 const legacyRow = row({ kartano: 'VC-LEGACY' });
 const legacyReceipt = await FinancialService.createReceipt( payload([legacyRow]));
 const legacyStored = (await DB.findByFields('receipt_rows', { receipt_id: legacyReceipt.receipt.id }))[0];
-await DB.add('vehicle_ledger', {
-  username: U, owner_id: OWNER, client_id: legacyStored.vehicle_id, client_type: 'vehicle',
+await DB.add('vehicle_ledger', { owner_id: OWNER, client_id: legacyStored.vehicle_id, client_type: 'vehicle',
   vehicle_id: legacyStored.vehicle_id, type: 'deposit', amount: 10000,
   reference_type: 'receipt_row_payment_vehicle', effect: 'receipt_row_payment_vehicle',
   reference_id: legacyStored.row_id, date: legacyStored.date, applied_at: legacyStored.date,
-  is_reversed: false,
-});
+  is_reversed: false });
 const legacyBefore = await effects(legacyStored.row_id);
 ok(await rejects(() => FinancialService.setReceiptRowPaymentStatus( legacyStored.row_id, 'paid')),
   'legacy vehicle payment entry blocks status transition without reinterpretation');
@@ -231,14 +224,12 @@ ok(JSON.stringify(missingAfterStatus) === JSON.stringify(missingBeforeStatus)
 const duplicateCreationRow = row({ kartano: 'VC-DUPLICATE-CREATION' });
 const duplicateCreationReceipt = await FinancialService.createReceipt( payload([duplicateCreationRow]));
 const duplicateCreationStored = (await DB.findByFields('receipt_rows', { receipt_id: duplicateCreationReceipt.receipt.id }))[0];
-await DB.add('vehicle_ledger', {
-  username: U, owner_id: OWNER, owner_name: 'Owner C', client_id: duplicateCreationStored.vehicle_id,
+await DB.add('vehicle_ledger', { owner_id: OWNER, owner_name: 'Owner C', client_id: duplicateCreationStored.vehicle_id,
   client_type: 'vehicle', client_name: V1.plate, vehicle_id: duplicateCreationStored.vehicle_id,
   vehicle_plate: V1.plate, type: 'deposit', effect: VEHICLE, amount: 10000,
   reference_type: VEHICLE, reference_id: duplicateCreationStored.row_id,
   date: duplicateCreationStored.date, applied_at: duplicateCreationStored.date, is_reversed: false,
-  note: 'قيد اختبار مكرر',
-});
+  note: 'قيد اختبار مكرر' });
 const duplicateBeforeStatus = await effects(duplicateCreationStored.row_id);
 ok(await rejects(() => FinancialService.setReceiptRowPaymentStatus( duplicateCreationStored.row_id, 'unpaid')),
   'duplicate vehicle creation effects reject an unpaid → unpaid no-op');

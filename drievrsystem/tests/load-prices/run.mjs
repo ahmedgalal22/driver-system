@@ -9,7 +9,6 @@ const { LoadPriceRepository } = await import('./services/loadPriceRepository.js'
 const { ClientRepository } = await import('./services/clientRepository.js');
 const { canonicalRouteKey } = await import('./services/routeNameNorm.js');
 
-const U = 'load-prices-tester';
 let failures = 0;
 const ok = (condition, label) => {
   console.log(`${condition ? 'PASS' : 'FAIL'}  ${label}`);
@@ -29,8 +28,8 @@ await DB.init();
 // vehicle must be a registered vehicle record — same contract as the
 // write-path / receipt-row-vehicle-creation harnesses.
 await ClientRepository.saveVehicle(
-  { id: 'vehicle-1', username: U, plate: '111 أ ب', owner_id: 'owner-1', owner_name: 'مالك اختبار' },
-  { username: U },
+  { id: 'vehicle-1', plate: '111 أ ب', owner_id: 'owner-1', owner_name: 'مالك اختبار' },
+  {},
 );
 
 const mkRow = (over = {}) => ({
@@ -49,16 +48,14 @@ const mkRow = (over = {}) => ({
   weight: 0, deficit: 0, officeAmount: 0, discount: 0, add: 10,
   net: 10,
   sarf: 0,
-  ...over,
-});
+  ...over });
 const mkReceipt = (rows) => ({
   receipt_date: '2026-08-10',
   client_id: 'owner-1',
   client_type: 'owner',
   client_name: 'مالك اختبار',
   total: rows.reduce((sum, row) => sum + (Number(row.net) || 0), 0),
-  rows,
-});
+  rows });
 const routes = async () => DB.getAll('loadPrices');
 // Ledger isolation is now checked BY NAMESPACE: receipt creation itself
 // legitimately posts exactly one receipt_row_vehicle_balance deposit (net)
@@ -78,8 +75,8 @@ const ledgerIsCreationOnly = async () => {
 };
 
 console.log('\n— page and schema contract —');
-ok(DB_SRC.includes('const DB_VERSION = 17;') && DB.STORES.loadPrices,
-  'database version 17 retains the Load Prices store');
+ok(DB_SRC.includes('const DB_VERSION = 1;') && DB.STORES.loadPrices,
+  'database version 1 retains the Load Prices store');
 ok(INDEX_SRC.includes('data-page="loadPrices"') && INDEX_SRC.includes('أسعار الحمولة')
   && INDEX_SRC.includes('id="loadPricesPage"') && APP_SRC.includes("loadPrices: 'loadPricesPage'"),
   'sidebar and page routing include أسعار الحمولة');

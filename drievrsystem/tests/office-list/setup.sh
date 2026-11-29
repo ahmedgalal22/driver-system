@@ -10,6 +10,6 @@ cp "$ROOT/receipts.js" "$W/receipts.src.js"
 cp "$ROOT/tests/write-path/idb-shim.mjs" "$W/"
 cp "$(dirname "${BASH_SOURCE[0]}")/run.mjs" "$W/"
 cat > "$W/auth.js" <<'STUB'
-export const AuthModule = { getSession: () => ({ username: 'office-list-user' }) };
+export const AuthModule = { getSession: () => ({ authenticated: true }) };
 STUB
 cd "$W" && node run.mjs

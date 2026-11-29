@@ -1,7 +1,5 @@
 /**
  * dbProvider.js — Unified Mid-layer DB Provider
- * Decouples database storage internals from repositories.
- * Single-admin: no ownership filtering, timestamps only.
  */
 
 import { DB } from '../database.js';
@@ -13,14 +11,14 @@ export const DBProvider = {
   async get(store, id) {
     return DB.getById(store, id);
   },
-  async save(store, payload, meta) {
-    return DB.add(store, payload, meta);
+  async save(store, payload) {
+    return DB.add(store, payload);
   },
-  async update(store, id, patch, meta) {
-    return DB.update(store, id, patch, meta);
+  async update(store, id, patch) {
+    return DB.update(store, id, patch);
   },
-  async delete(store, id, meta) {
-    return DB.delete(store, id, meta);
+  async delete(store, id) {
+    return DB.delete(store, id);
   },
   async hardDelete(store, id) {
     return DB.hardDelete(store, id);

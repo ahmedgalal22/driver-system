@@ -41,8 +41,7 @@ function makePayload(over = {}) {
         driver_price: 12, advance: 0, loading: 'طنطا', destination: 'الإسكندرية',
         office: 'شركة ب', weight: 50, deficit: 0, officeAmount: 0, discount: 0, add: 0, net: 600, sarf: 0 },
     ],
-    ...over,
-  };
+    ...over };
 }
 
 const rowsOf = async (id, includeDeleted = false) =>
@@ -73,8 +72,7 @@ ok(ledger1.length === 4
 
 const lz = await FinancialService.createReceipt( makePayload({
   total: 100,
-  rows: [ { ...makePayload().rows[0], weight: 10, driver_price: 10, net: 100 } ],
-})).then(r => r.receipt.id);
+  rows: [ { ...makePayload().rows[0], weight: 10, driver_price: 10, net: 100 } ] })).then(r => r.receipt.id);
 ok((await ledgerOfRows(await rowsOf(lz))).length === 2, 'second receipt emits its company and vehicle creation entries');
 const before = (await DB.getAll('receipts')).length;
 ok(before === 2, `2 receipts visible after two creates (got ${before})`);
@@ -88,8 +86,7 @@ const p1u = makePayload({
     { row_id: uuid(), _type: 'data', owner_id: 'owner-1', owner_name: 'مالك اختبار',
       vehicle_id: 'veh-3', vehicle_plate: '333 هـ و', driver_id: null,
       driver_price: 10, advance: 0, loading: 'طنطا', destination: 'المنصورة',
-      office: 'شركة ج', weight: 65, deficit: 0, officeAmount: 0, discount: 0, add: 0, net: 650, sarf: 0 } ],
-});
+      office: 'شركة ج', weight: 65, deficit: 0, officeAmount: 0, discount: 0, add: 0, net: 650, sarf: 0 } ] });
 const updRes = await FinancialService.updateReceipt( rid, p1u);
 const header2 = await DB.getById('receipts', rid);
 const rows2 = await rowsOf(rid);

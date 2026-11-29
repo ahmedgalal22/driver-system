@@ -2,7 +2,7 @@
 # Real authentication and database modules with an IndexedDB shim and DOM doubles.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-W="${TMPDIR:-/tmp}/wpt-admin-only-auth"
+W="${TMPDIR:-/tmp}/wpt-authentication"
 rm -rf "$W"; mkdir -p "$W/services" "$W/_src"
 cp "$ROOT"/{database.js,auth.js,dateUtils.js} "$W/"
 cp "$ROOT/services/"{authRepository.js,dbProvider.js} "$W/services/"

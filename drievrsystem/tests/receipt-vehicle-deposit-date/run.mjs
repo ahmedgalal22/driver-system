@@ -6,20 +6,18 @@ const { DB } = await import('./database.js');
 const { FinancialService } = await import('./financial.js');
 const { DateUtils } = await import('./dateUtils.js');
 const { ClientRepository } = await import('./services/clientRepository.js');
-const U = 'receipt-vehicle-deposit-date';
 const uuid = () => crypto.randomUUID();
 await DB.init();
 const owner = uuid();
-const vehicle = { id: uuid(), username: U, plate: 'DATE-1', owner_id: owner, owner_name: 'Owner' };
-const office = { id: uuid(), username: U, name: 'Date Office' };
+const vehicle = { id: uuid(), plate: 'DATE-1', owner_id: owner, owner_name: 'Owner' };
+const office = { id: uuid(), name: 'Date Office' };
 await ClientRepository.saveVehicle(vehicle);
 await DB.add('offices', office);
 const makeRow = (date) => ({
   _type: 'data', row_id: uuid(), owner_id: owner, vehicle_id: vehicle.id,
   vehicle_plate: vehicle.plate, office: office.name, date, driver_price: 1,
   advance: 0, weight: 115, deficit: 0, officeAmount: 0, discount: 0, add: 0,
-  net: 100, sarf: 15,
-});
+  net: 100, sarf: 15 });
 const payload = (date, rows) => ({ receipt_date: date, client_id: owner, client_type: 'owner', client_name: 'Owner', rows });
 const entries = rowId => DB.findByFields('vehicle_ledger', { reference_id: rowId }, { includeDeleted: true });
 const vehicles = async rowId => (await entries(rowId)).filter(e => e.reference_type === 'receipt_row_vehicle_balance' && e.is_reversed === false && e.deleted_at === null);
@@ -88,8 +86,7 @@ assert.equal((await vehicles(different.row_id))[0].id, replacement.id);
 console.log('PASS company payment uses the transition date');
 
 const manual = await FinancialService.createManualVehicleBalanceEntry( {
-  vehicle_id: vehicle.id, entry_type: 'deposit', amount: 17, date: '2025-08-19', note: 'Manual',
-});
+  vehicle_id: vehicle.id, entry_type: 'deposit', amount: 17, date: '2025-08-19', note: 'Manual' });
 assert.equal(manual.date, '2025-08-19');
 assert.equal((await DB.getById('vehicle_ledger', manual.id)).date, '2025-08-19');
 console.log('PASS manual deposit retains its own date');

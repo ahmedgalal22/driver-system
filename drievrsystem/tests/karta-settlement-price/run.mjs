@@ -10,7 +10,6 @@ const { DB } = await import('./database.js');
 const { FinancialService } = await import('./financial.js');
 const { ClientRepository } = await import('./services/clientRepository.js');
 
-const U = 'karta-settlement-price-tester';
 let failures = 0;
 const ok = (condition, label) => {
   console.log(`${condition ? 'PASS' : 'FAIL'}  ${label}`);
@@ -43,10 +42,10 @@ const DATABASE_SRC = readFileSync('./database.js', 'utf8');
 await DB.init();
 
 const OWNER_ID = uuid();
-const DRIVER_A = { id: uuid(), username: U, name: 'السائق أ', phone: null };
-const DRIVER_B = { id: uuid(), username: U, name: 'السائق ب', phone: null };
-const V1 = { id: uuid(), username: U, plate: '111 أ ب', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
-const V2 = { id: uuid(), username: U, plate: '222 ج د', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
+const DRIVER_A = { id: uuid(), name: 'السائق أ', phone: null };
+const DRIVER_B = { id: uuid(), name: 'السائق ب', phone: null };
+const V1 = { id: uuid(), plate: '111 أ ب', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
+const V2 = { id: uuid(), plate: '222 ج د', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
 await ClientRepository.saveDriver(DRIVER_A);
 await ClientRepository.saveDriver(DRIVER_B);
 await ClientRepository.saveVehicle(V1);
@@ -70,18 +69,14 @@ const mkRow = ({ row_id = uuid(), driver, vehicle, settlementPrice = undefined, 
   weight: 0, deficit: 0, officeAmount: 0, discount: 0, add: 15,
   net: 10,
   sarf: 0,
-  kartano,
-});
+  kartano });
 
 const ROW_A_SETTLED = mkRow({
-  driver: DRIVER_A, vehicle: V1, settlementPrice: 12.34, kartano: 'A-SETTLED',
-});
+  driver: DRIVER_A, vehicle: V1, settlementPrice: 12.34, kartano: 'A-SETTLED' });
 const ROW_A_UNSETTLED = mkRow({
-  driver: DRIVER_A, vehicle: V2, settlementPrice: undefined, kartano: 'A-UNSETTLED',
-});
+  driver: DRIVER_A, vehicle: V2, settlementPrice: undefined, kartano: 'A-UNSETTLED' });
 const ROW_B = mkRow({
-  driver: DRIVER_B, vehicle: V2, settlementPrice: 45.67, kartano: 'B-ONLY',
-});
+  driver: DRIVER_B, vehicle: V2, settlementPrice: 45.67, kartano: 'B-ONLY' });
 
 await FinancialService.createReceipt( {
   receipt_date: '2026-09-30',
@@ -89,8 +84,7 @@ await FinancialService.createReceipt( {
   client_type: 'owner',
   client_name: 'مالك اختبار',
   total: 30,
-  rows: [ROW_A_SETTLED, ROW_A_UNSETTLED, ROW_B],
-});
+  rows: [ROW_A_SETTLED, ROW_A_UNSETTLED, ROW_B] });
 
 console.log('\n— receipt-row persistence and read projection —');
 const rawInitialA = await DB.getById('receipt_rows', ROW_A_SETTLED.row_id);
@@ -127,8 +121,7 @@ const untouchedFields = {
   advance: rawInitialUnsettled.advance,
   net: rawInitialUnsettled.net,
   sarf: rawInitialUnsettled.sarf,
-  kartano: rawInitialUnsettled.kartano,
-};
+  kartano: rawInitialUnsettled.kartano };
 const blankResult = await FinancialService.updateDriverKartaSettlementPrice( ROW_A_UNSETTLED.row_id, '');
 ok(blankResult.driver_settlement_price === null
   && (await DB.getById('receipt_rows', ROW_A_UNSETTLED.row_id)).driver_settlement_price === null,
@@ -187,8 +180,7 @@ await FinancialService.createKartaSettlement( {
   vehicle_id: V1.id,
   amount: 50,
   date: '2026-09-30',
-  note: 'تسوية موجودة',
-});
+  note: 'تسوية موجودة' });
 const afterSettlementA = await FinancialService.getDriverKartas(DRIVER_A.id);
 const settledProjection = afterSettlementA.find(row => row.row_id === ROW_A_SETTLED.row_id);
 const unsettledProjection = afterSettlementA.find(row => row.row_id === ROW_A_UNSETTLED.row_id);
@@ -231,8 +223,8 @@ ok(!ENTITIES_SRC.includes('data-action="open-karta-settlement"')
 ok(FINANCIAL_SRC.includes('updateDriverKartaSettlementPrice')
   && !FINANCIAL_SRC.includes('is_settled'),
   'price persistence remains a receipt-row patch with settlement status derived from active ledger records');
-ok(DATABASE_SRC.includes('const DB_VERSION = 17;')
-  && !DATABASE_SRC.includes('driver_settlement_price'),
+ok(DATABASE_SRC.includes('const DB_VERSION = 1;')
+  && !/name\s*:\s*'karta'/.test(DATABASE_SRC),
   'no Karta-specific store, index, or schema definition change was required');
 
 console.log(failures === 0

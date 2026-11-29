@@ -12,7 +12,6 @@ const { FinancialService } = await import('./financial.js');
 const { ClientRepository } = await import('./services/clientRepository.js');
 const { DateUtils } = await import('./dateUtils.js');
 
-const U = 'manual-office-balance-tester';
 let failures = 0;
 const ok = (condition, label) => {
   console.log(`${condition ? 'PASS' : 'FAIL'}  ${label}`);
@@ -41,9 +40,9 @@ function extractFn(src, name) {
 await DB.init();
 
 const OWNER_ID = uuid();
-const OFFICE_A = { id: uuid(), username: U, name: 'شركة أ', phone: null };
-const OFFICE_B = { id: uuid(), username: U, name: 'شركة ب', phone: null };
-const VEHICLE = { id: uuid(), username: U, plate: '123 أ ب', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
+const OFFICE_A = { id: uuid(), name: 'شركة أ', phone: null };
+const OFFICE_B = { id: uuid(), name: 'شركة ب', phone: null };
+const VEHICLE = { id: uuid(), plate: '123 أ ب', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
 await DB.add('offices', OFFICE_A);
 await DB.add('offices', OFFICE_B);
 await ClientRepository.saveVehicle(VEHICLE);
@@ -63,16 +62,14 @@ const receiptRow = {
   advance: 0,
   weight: 0, deficit: 0, officeAmount: 0, discount: 0, add: 18,
   net: 11,
-  sarf: 7,
-};
+  sarf: 7 };
 await FinancialService.createReceipt( {
   receipt_date: '2026-08-10',
   client_id: OWNER_ID,
   client_type: 'owner',
   client_name: 'مالك اختبار',
   total: 11,
-  rows: [receiptRow],
-});
+  rows: [receiptRow] });
 
 const officeBalanceCents = async (officeId, service = FinancialService) =>
   Math.round((await service.getOfficeBalance(officeId)).balance * 100);
@@ -94,8 +91,7 @@ const depositA = await FinancialService.createManualOfficeBalanceEntry( {
   entry_type: 'deposit',
   amount: 100,
   date: '2026-08-10',
-  note: 'إيداع يدوي للشركة أ',
-});
+  note: 'إيداع يدوي للشركة أ' });
 ok(depositA.reference_type === 'manual_office_balance'
   && depositA.effect === 'manual_office_balance'
   && depositA.client_type === 'office'
@@ -115,8 +111,7 @@ const withdrawalA = await FinancialService.createManualOfficeBalanceEntry( {
   entry_type: 'withdraw',
   amount: 40,
   date: '2026-08-11',
-  note: 'سحب يدوي من الشركة أ',
-});
+  note: 'سحب يدوي من الشركة أ' });
 ok(withdrawalA.type === 'withdraw' && withdrawalA.amount === 40,
   'manual company withdrawal persists as a withdrawal movement');
 ok((await officeBalanceCents(OFFICE_A.id)) === 6000 && (await officeBalanceCents(OFFICE_B.id)) === 0,
@@ -141,8 +136,7 @@ const depositB = await FinancialService.createManualOfficeBalanceEntry( {
   entry_type: 'deposit',
   amount: 30,
   date: '2026-08-12',
-  note: 'إيداع يدوي للشركة ب',
-});
+  note: 'إيداع يدوي للشركة ب' });
 ok((await officeBalanceCents(OFFICE_A.id)) === 6000 && (await officeBalanceCents(OFFICE_B.id)) === 3000,
   'different companies remain isolated (A=60; B=30)');
 

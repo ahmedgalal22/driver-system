@@ -16,8 +16,7 @@ if (!scenario) {
   for (const name of scenarios) {
     console.log(`\n— ${name} —`);
     const result = spawnSync(process.execPath, [new URL(import.meta.url).pathname, name], {
-      encoding: 'utf8',
-    });
+      encoding: 'utf8' });
     process.stdout.write(result.stdout || '');
     process.stderr.write(result.stderr || '');
     if (result.status !== 0) failed = true;
@@ -47,8 +46,7 @@ function createStorage() {
     getItem(key) { return entries.has(key) ? entries.get(key) : null; },
     setItem(key, value) { entries.set(key, String(value)); },
     removeItem(key) { entries.delete(key); },
-    clear() { entries.clear(); },
-  };
+    clear() { entries.clear(); } };
 }
 
 function createClassList() {
@@ -61,8 +59,7 @@ function createClassList() {
       if (enabled) values.add(name); else values.delete(name);
       return enabled;
     },
-    contains(name) { return values.has(name); },
-  };
+    contains(name) { return values.has(name); } };
 }
 
 function createElement(id = '') {
@@ -74,8 +71,7 @@ function createElement(id = '') {
     innerHTML: '',
     firstElementChild: null,
     addEventListener() {},
-    remove() {},
-  };
+    remove() {} };
 }
 
 function installDom() {
@@ -107,8 +103,7 @@ function installDom() {
       return [];
     },
     createElement() { return createElement(); },
-    addEventListener() {},
-  };
+    addEventListener() {} };
 
   return { byId };
 }
@@ -116,8 +111,8 @@ function installDom() {
 const { byId } = installDom();
 globalThis.sessionStorage = createStorage();
 globalThis.localStorage = createStorage();
-globalThis.localStorage.setItem('session', JSON.stringify({ username: 'admin' }));
-globalThis.__OFFICE_BOOT_SESSION__ = { username: 'admin' };
+globalThis.localStorage.setItem('session', JSON.stringify({ authenticated: true }));
+globalThis.__OFFICE_BOOT_SESSION__ = { authenticated: true };
 globalThis.window = globalThis;
 globalThis.window.addEventListener = () => {};
 globalThis.window.removeEventListener = () => {};
@@ -154,15 +149,13 @@ if (scenario === 'valid') {
   sessionStorage.setItem('financial_last_page', 'officeDetailsPage');
   sessionStorage.setItem('financial_last_page_ctx', JSON.stringify({
     page: 'officeDetailsPage',
-    officeId: seeded.id,
-  }));
+    officeId: seeded.id }));
 }
 if (scenario === 'invalid') {
   sessionStorage.setItem('financial_last_page', 'officeDetailsPage');
   sessionStorage.setItem('financial_last_page_ctx', JSON.stringify({
     page: 'officeDetailsPage',
-    officeId: 'missing-office-id',
-  }));
+    officeId: 'missing-office-id' }));
 }
 if (scenario === 'deleted') {
   seeded = await seedOffice('شركة اختبار محذوفة');
@@ -170,8 +163,7 @@ if (scenario === 'deleted') {
   sessionStorage.setItem('financial_last_page', 'officeDetailsPage');
   sessionStorage.setItem('financial_last_page_ctx', JSON.stringify({
     page: 'officeDetailsPage',
-    officeId: seeded.id,
-  }));
+    officeId: seeded.id }));
 }
 
 const beforeActive = await activeOfficeCount();

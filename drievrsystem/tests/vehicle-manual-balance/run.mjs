@@ -12,7 +12,6 @@ const { DB } = await import('./database.js');
 const { FinancialService } = await import('./financial.js');
 const { ClientRepository } = await import('./services/clientRepository.js');
 
-const U = 'manual-vehicle-balance-tester';
 let failures = 0;
 const ok = (condition, label) => {
   console.log(`${condition ? 'PASS' : 'FAIL'}  ${label}`);
@@ -26,9 +25,9 @@ const ENTITIES_SRC = readFileSync('./_src/entities.js', 'utf8');
 await DB.init();
 
 const OWNER_ID = uuid();
-const OFFICE = { id: uuid(), username: U, name: 'شركة الاختبار', phone: null };
-const V1 = { id: uuid(), username: U, plate: '111 أ ب', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
-const V2 = { id: uuid(), username: U, plate: '222 ج د', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
+const OFFICE = { id: uuid(), name: 'شركة الاختبار', phone: null };
+const V1 = { id: uuid(), plate: '111 أ ب', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
+const V2 = { id: uuid(), plate: '222 ج د', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
 await DB.add('offices', OFFICE);
 await ClientRepository.saveVehicle(V1);
 await ClientRepository.saveVehicle(V2);
@@ -48,16 +47,14 @@ const receiptRow = {
   advance: 0,
   weight: 0, deficit: 0, officeAmount: 0, discount: 0, add: 18,
   net: 11,
-  sarf: 7,
-};
+  sarf: 7 };
 await FinancialService.createReceipt( {
   receipt_date: '2026-08-10',
   client_id: OWNER_ID,
   client_type: 'owner',
   client_name: 'مالك اختبار',
   total: 11,
-  rows: [receiptRow],
-});
+  rows: [receiptRow] });
 
 const vehicleBalanceCents = async (vehicleId, service = FinancialService) =>
   Math.round((await service.rebuildVehicleBalance(vehicleId)).balance * 100);
@@ -77,8 +74,7 @@ const deposit = await FinancialService.createManualVehicleBalanceEntry( {
   entry_type: 'deposit',
   amount: 100,
   date: '2026-08-10',
-  note: 'إيداع يدوي للاختبار',
-});
+  note: 'إيداع يدوي للاختبار' });
 ok(deposit.reference_type === 'manual_vehicle_balance'
   && deposit.effect === 'manual_vehicle_balance'
   && deposit.type === 'deposit'
@@ -94,8 +90,7 @@ const withdrawal = await FinancialService.createManualVehicleBalanceEntry( {
   entry_type: 'withdraw',
   amount: 40,
   date: '2026-08-11',
-  note: 'سحب يدوي للاختبار',
-});
+  note: 'سحب يدوي للاختبار' });
 ok(withdrawal.type === 'withdraw' && withdrawal.amount === 40,
   'manual withdrawal persists as a vehicle withdrawal entry');
 ok((await vehicleBalanceCents(V1.id)) === 7100 && (await vehicleBalanceCents(V2.id)) === 0,

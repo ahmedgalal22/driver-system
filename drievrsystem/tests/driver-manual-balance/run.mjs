@@ -11,7 +11,6 @@ const { DB } = await import('./database.js');
 const { FinancialService } = await import('./financial.js');
 const { ClientRepository } = await import('./services/clientRepository.js');
 
-const U = 'manual-driver-balance-tester';
 let failures = 0;
 const ok = (condition, label) => {
   console.log(`${condition ? 'PASS' : 'FAIL'}  ${label}`);
@@ -34,8 +33,8 @@ const INDEX_SRC = readFileSync('./_src/index.html', 'utf8');
 await DB.init();
 
 const OWNER_ID = uuid();
-const DRIVER = { id: uuid(), username: U, name: 'سائق اختبار', phone: null };
-const VEHICLE = { id: uuid(), username: U, plate: '123 أ ب', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
+const DRIVER = { id: uuid(), name: 'سائق اختبار', phone: null };
+const VEHICLE = { id: uuid(), plate: '123 أ ب', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
 await ClientRepository.saveDriver(DRIVER);
 await ClientRepository.saveVehicle(VEHICLE);
 
@@ -50,8 +49,7 @@ const deposit = await FinancialService.createManualDriverBalanceEntry( {
   entry_type: 'deposit',
   amount: 123.45,
   date: '2026-09-21',
-  note: '',
-});
+  note: '' });
 const rawDeposit = (await DB.getByIndex('vehicle_ledger', 'by_reference_id', deposit.reference_id))[0];
 const afterDepositBalance = await FinancialService.getDriverBalance(DRIVER.id);
 ok(deposit.reference_type === 'manual_driver_balance'
@@ -81,8 +79,7 @@ const withdrawal = await FinancialService.createManualDriverBalanceEntry( {
   entry_type: 'withdraw',
   amount: 200.25,
   date: '2026-09-22',
-  note: 'سحب اختبار',
-});
+  note: 'سحب اختبار' });
 const rawWithdrawal = (await DB.getByIndex('vehicle_ledger', 'by_reference_id', withdrawal.reference_id))[0];
 const afterWithdrawalBalance = await FinancialService.getDriverBalance(DRIVER.id);
 const ledgerAfterWithdrawal = await FinancialService.getDriverLedger(DRIVER.id);
@@ -107,20 +104,15 @@ ok((await vehicleBalanceCents()) === beforeVehicle
 console.log('\n— input validation —');
 const countBeforeInvalid = (await directRows()).length;
 ok(await rejects(() => FinancialService.createManualDriverBalanceEntry( {
-  driver_id: DRIVER.id, entry_type: 'deposit', amount: 0, date: '2026-09-23', note: '',
-})), 'zero direct Driver amount is rejected');
+  driver_id: DRIVER.id, entry_type: 'deposit', amount: 0, date: '2026-09-23', note: '' })), 'zero direct Driver amount is rejected');
 ok(await rejects(() => FinancialService.createManualDriverBalanceEntry( {
-  driver_id: DRIVER.id, entry_type: 'withdraw', amount: -1, date: '2026-09-23', note: '',
-})), 'negative direct Driver amount is rejected');
+  driver_id: DRIVER.id, entry_type: 'withdraw', amount: -1, date: '2026-09-23', note: '' })), 'negative direct Driver amount is rejected');
 ok(await rejects(() => FinancialService.createManualDriverBalanceEntry( {
-  driver_id: DRIVER.id, entry_type: 'deposit', amount: Infinity, date: '2026-09-23', note: '',
-})), 'non-finite direct Driver amount is rejected');
+  driver_id: DRIVER.id, entry_type: 'deposit', amount: Infinity, date: '2026-09-23', note: '' })), 'non-finite direct Driver amount is rejected');
 ok(await rejects(() => FinancialService.createManualDriverBalanceEntry( {
-  driver_id: 'missing-driver', entry_type: 'deposit', amount: 1, date: '2026-09-23', note: '',
-})), 'invalid Driver ID is rejected before a ledger write');
+  driver_id: 'missing-driver', entry_type: 'deposit', amount: 1, date: '2026-09-23', note: '' })), 'invalid Driver ID is rejected before a ledger write');
 ok(await rejects(() => FinancialService.createManualDriverBalanceEntry( {
-  driver_id: DRIVER.id, entry_type: 'deposit', amount: 1, date: 'not-a-date', note: '',
-})), 'invalid direct Driver date is rejected');
+  driver_id: DRIVER.id, entry_type: 'deposit', amount: 1, date: 'not-a-date', note: '' })), 'invalid direct Driver date is rejected');
 ok((await directRows()).length === countBeforeInvalid,
   'invalid direct Driver inputs create no ledger history');
 
@@ -130,8 +122,7 @@ const replacement = await FinancialService.updateManualDriverBalanceEntry( depos
   entry_type: 'deposit',
   amount: 250.5,
   date: '2026-09-24',
-  note: 'إيداع معدل',
-});
+  note: 'إيداع معدل' });
 const depositHistory = await DB.getByIndex('vehicle_ledger', 'by_reference_id', deposit.reference_id);
 const afterEdit = await FinancialService.getDriverBalance(DRIVER.id);
 ok(depositHistory.length === 1 && depositHistory[0].is_reversed === true
@@ -187,16 +178,14 @@ const kartaRow = {
   advance: 0,
   weight: 0, deficit: 0, officeAmount: 0, discount: 0, add: 10,
   net: 10,
-  sarf: 0,
-};
+  sarf: 0 };
 await FinancialService.createReceipt( {
   receipt_date: '2026-09-25',
   client_id: OWNER_ID,
   client_type: 'owner',
   client_name: 'مالك اختبار',
   total: 10,
-  rows: [kartaRow],
-});
+  rows: [kartaRow] });
 const vehicleAfterReceiptCents = await vehicleBalanceCents();
 const kartaRowCreation = (await DB.getByIndex('vehicle_ledger', 'by_reference_id', kartaRow.row_id))
   .filter(entry => isVehicleCreation(entry) && entry.is_reversed === false && entry.deleted_at === null);
@@ -209,8 +198,7 @@ await FinancialService.createKartaSettlement( {
   vehicle_id: VEHICLE.id,
   amount: 10,
   date: '2026-09-25',
-  note: 'تسوية مستقلة',
-});
+  note: 'تسوية مستقلة' });
 const kartaLegs = (await DB.getByIndex('vehicle_ledger', 'by_reference_id', kartaRow.row_id))
   .filter(entry => entry.is_reversed === false && entry.deleted_at === null && isKartaLeg(entry));
 ok(kartaLegs.length === 2

@@ -8,7 +8,6 @@ const { FinancialService } = await import('./financial.js');
 const { createLedgerIntegrityDiagnosticService } = await import('./services/ledgerIntegrityDiagnosticService.js');
 const { diagnoseVehicleLedgerDates } = await import('./services/ledgerIntegrityDiagnostics.js');
 
-const U = 'ledger-integrity-diagnostic-service-tester';
 const FINANCIAL_SRC = readFileSync('./financial.js', 'utf8');
 const DIAGNOSTIC_SERVICE_SRC = readFileSync('./services/ledgerIntegrityDiagnosticService.js', 'utf8');
 let failures = 0;
@@ -19,16 +18,13 @@ const ok = (condition, label) => {
 
 const FIXED_DATE_UTILS = Object.freeze({
   todayLocal: () => '2026-06-15',
-  nowLocal: () => '2026-06-15T12:34:56',
-});
+  nowLocal: () => '2026-06-15T12:34:56' });
 const REMOVED_LEGACY_SNAPSHOT_FIELD = ['historical', 'Driver', 'Deposit', 'Integrity'].join('');
 const cloneRecords = records => records.map(record => ({ ...record }));
 
 function fixtureRecord(id, overrides = {}) {
   return {
-    id,
-    username: U,
-    owner_id: 'owner-a',
+    id, owner_id: 'owner-a',
     owner_name: 'مالك اختبار',
     client_id: 'owner-a',
     client_type: 'owner',
@@ -41,8 +37,7 @@ function fixtureRecord(id, overrides = {}) {
     reference_id: `fixture-${id}`,
     is_reversed: false,
     deleted_at: null,
-    ...overrides,
-  };
+    ...overrides };
 }
 
 const FIXTURE_RECORDS = [
@@ -70,11 +65,9 @@ function makeReadBoundary(responses) {
       async add() { writeCalls++; throw new Error('write must not be called'); },
       async update() { writeCalls++; throw new Error('write must not be called'); },
       async delete() { writeCalls++; throw new Error('write must not be called'); },
-      async transaction() { writeCalls++; throw new Error('write must not be called'); },
-    },
+      async transaction() { writeCalls++; throw new Error('write must not be called'); } },
     calls,
-    getWriteCalls: () => writeCalls,
-  };
+    getWriteCalls: () => writeCalls };
 }
 
 console.log('\n— architecture and read-boundary contract —');
@@ -96,8 +89,7 @@ ok(DIAGNOSTIC_SERVICE_SRC.includes("import { ReadDataSource } from './readDataSo
 const boundary = makeReadBoundary([FIXTURE_RECORDS, FIXTURE_RECORDS, FIXTURE_RECORDS, FIXTURE_RECORDS]);
 const diagnosticService = createLedgerIntegrityDiagnosticService({
   readDataSource: boundary.readDataSource,
-  dateUtils: FIXED_DATE_UTILS,
-});
+  dateUtils: FIXED_DATE_UTILS });
 const dateDiagnostic = await diagnosticService.getVehicleLedgerDateIntegrityDiagnostic();
 const snapshotDiagnostic = await diagnosticService.getLedgerIntegrityDiagnosticSnapshot();
 
@@ -134,12 +126,10 @@ console.log('\n— deterministic canonical ordering and verification failures �
 const reordered = [...FIXTURE_RECORDS].reverse();
 const orderedSnapshot = await createLedgerIntegrityDiagnosticService({
   readDataSource: makeReadBoundary([FIXTURE_RECORDS, FIXTURE_RECORDS]).readDataSource,
-  dateUtils: FIXED_DATE_UTILS,
-}).getLedgerIntegrityDiagnosticSnapshot();
+  dateUtils: FIXED_DATE_UTILS }).getLedgerIntegrityDiagnosticSnapshot();
 const reorderedSnapshot = await createLedgerIntegrityDiagnosticService({
   readDataSource: makeReadBoundary([reordered, reordered]).readDataSource,
-  dateUtils: FIXED_DATE_UTILS,
-}).getLedgerIntegrityDiagnosticSnapshot();
+  dateUtils: FIXED_DATE_UTILS }).getLedgerIntegrityDiagnosticSnapshot();
 ok(JSON.stringify(orderedSnapshot) === JSON.stringify(reorderedSnapshot),
 'same logical ledger records in different input order produce the same canonical date diagnostic snapshot');
 
@@ -147,8 +137,7 @@ const changedRecords = cloneRecords(FIXTURE_RECORDS);
 changedRecords.find(record => record.id === 1).amount = 9999;
 const changedSnapshot = await createLedgerIntegrityDiagnosticService({
   readDataSource: makeReadBoundary([FIXTURE_RECORDS, changedRecords]).readDataSource,
-  dateUtils: FIXED_DATE_UTILS,
-}).getLedgerIntegrityDiagnosticSnapshot();
+  dateUtils: FIXED_DATE_UTILS }).getLedgerIntegrityDiagnosticSnapshot();
 ok(changedSnapshot.readOnlyVerification.readOnlyVerified === false
   && changedSnapshot.readOnlyVerification.snapshotEqual === false,
 'a changed second read is reported as an unsuccessful read-only verification');
@@ -158,8 +147,7 @@ let verificationFailure = null;
 try {
   await createLedgerIntegrityDiagnosticService({
     readDataSource: makeReadBoundary([FIXTURE_RECORDS, secondReadFailure]).readDataSource,
-    dateUtils: FIXED_DATE_UTILS,
-  }).getLedgerIntegrityDiagnosticSnapshot();
+    dateUtils: FIXED_DATE_UTILS }).getLedgerIntegrityDiagnosticSnapshot();
 } catch (error) {
   verificationFailure = error;
 }
@@ -182,8 +170,7 @@ for (const sourceRecord of FIXTURE_RECORDS) {
     await DB.update('vehicle_ledger', saved.id, {
       is_reversed: true,
       reversed_at: '2026-06-01T10:00:00',
-      reversed_by: U,
-    });
+      reversed_by: null });
   }
   if (isDeleted) await DB.delete('vehicle_ledger', saved.id);
 }

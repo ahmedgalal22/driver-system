@@ -46,14 +46,12 @@ const records = [
       { _type: 'data', weight: 10, weightTotal: 999, noloon: 5, ohda: 1, net: 100, sarf: 7 },
       { _type: 'separator', net: 999, sarf: 999 },
       { _type: 'data', weight: 4, weight2: 2, deficit: 1, noloon: 0, ohda: '', net: 0, sarf: '' },
-    ],
-  },
+    ] },
   {
     rows: [
       { _type: 'data', weight: 8, weight_total: 999, noloon: 9, ohda: 3, net: 250.5, sarf: 12.25 },
       { _type: 'data', weightTotal: '', weight: 0, weight2: 0, deficit: 0, noloon: null, ohda: null, net: null, sarf: null },
-    ],
-  },
+    ] },
 ];
 
 console.log('\n— all loaded receipt rows —');

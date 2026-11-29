@@ -14,7 +14,6 @@ const { DB } = await import('./database.js');
 const { FinancialService } = await import('./financial.js');
 const { ClientRepository } = await import('./services/clientRepository.js');
 
-const U = 'balance-projection-tester';
 let failures = 0;
 const ok = (condition, label) => {
   console.log(`${condition ? 'PASS' : 'FAIL'}  ${label}`);
@@ -29,10 +28,10 @@ const OFFICES_SRC = readFileSync('./_src/offices.js', 'utf8');
 await DB.init();
 
 const OWNER_ID = uuid();
-const OFFICE_A = { id: uuid(), username: U, name: 'شركة أ', phone: null };
-const OFFICE_B = { id: uuid(), username: U, name: 'شركة ب', phone: null };
-const V1 = { id: uuid(), username: U, plate: '123 أ ب', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
-const V2 = { id: uuid(), username: U, plate: '456 ت ج', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
+const OFFICE_A = { id: uuid(), name: 'شركة أ', phone: null };
+const OFFICE_B = { id: uuid(), name: 'شركة ب', phone: null };
+const V1 = { id: uuid(), plate: '123 أ ب', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
+const V2 = { id: uuid(), plate: '456 ت ج', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
 
 await DB.add('offices', OFFICE_A);
 await DB.add('offices', OFFICE_B);
@@ -55,8 +54,7 @@ const mkRow = (over = {}) => ({
   weight: 0, deficit: 0, officeAmount: 0, discount: 0, add: 18,
   net: 11,
   sarf: 7,
-  ...over,
-});
+  ...over });
 
 const r1 = mkRow({ kartano: 'A-1' });
 const r2 = mkRow({ kartano: 'A-2' }); // same financial identity, distinct UUID
@@ -66,8 +64,7 @@ const r3 = mkRow({
   vehicle_plate: V2.plate,
   office: OFFICE_B.name,
   net: 20, add: 25,
-  sarf: 5,
-});
+  sarf: 5 });
 
 const receipt = await FinancialService.createReceipt( {
   receipt_date: '2026-08-10',
@@ -75,8 +72,7 @@ const receipt = await FinancialService.createReceipt( {
   client_type: 'owner',
   client_name: 'مالك اختبار',
   total: 42,
-  rows: [r1, r2, r3],
-});
+  rows: [r1, r2, r3] });
 ok(!!receipt.receipt?.id, 'fixture receipt persists through the real receipt write path');
 
 const vehicleBalanceCents = async (vehicleId) =>

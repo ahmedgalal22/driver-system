@@ -1,7 +1,5 @@
 /**
  * backupService.js — JSON backup contract and native IndexedDB restore helpers.
- * This module deliberately owns no UI. Callers must validate a backup before
- * asking for confirmation and before opening a destructive write transaction.
  */
 
 export const BACKUP_FORMAT_VERSION = 2;
@@ -123,11 +121,6 @@ function _assertJsonSafeValue(value, path, seen = new WeakSet()) {
   throw _error(`${path} contains an unsupported object type.`);
 }
 
-/**
- * Validate the actual JSON representation that will be downloaded. JSON-safe
- * primitive values, arrays, and plain objects are supported; undefined,
- * non-finite, binary, Date, and other structured-clone-only values are not.
- */
 export function serializeBackupSnapshot(db, backup, { canonicalStoreNames } = {}) {
   validateBackupSnapshot(db, backup, { canonicalStoreNames });
   _assertJsonSafeValue(backup, 'backup');
@@ -258,16 +251,6 @@ export function validateBackupSnapshot(db, backup, { canonicalStoreNames } = {})
     const seenKeys = new Set();
     const keyPath = storeSchemas.get(storeName).keyPath;
     normalizedStores[storeName] = entries.map((entry, index) => {
-      if (storeName === 'users') {
-        if (!_isPlainObject(entry) || !_isPlainObject(entry.value)
-            || !Object.prototype.hasOwnProperty.call(entry.value, 'username')
-            || typeof entry.value.username !== 'string') {
-          throw _error(`backup account ${index} has an undetermined username.`);
-        }
-        if (entry.value.username !== 'admin') {
-          throw _error(`backup account ${index} has a non-admin username.`);
-        }
-      }
       if (!_isPlainObject(entry) || !Object.prototype.hasOwnProperty.call(entry, 'key') || !Object.prototype.hasOwnProperty.call(entry, 'value')) {
         throw _error(`backup entry ${index} in store "${storeName}" is invalid.`);
       }
@@ -292,8 +275,14 @@ export function validateBackupSnapshot(db, backup, { canonicalStoreNames } = {})
     });
   }
 
-  if (!normalizedStores['users'] || normalizedStores['users'].length !== 1) {
-    throw _error('backup must contain exactly one admin account.');
+  // Single-operator: exactly one fixed admin credential record
+  const adminEntries = normalizedStores['adminCredentials'];
+  if (!adminEntries || adminEntries.length !== 1) {
+    throw _error('backup must contain exactly one admin credential record.');
+  }
+  const adminRecord = adminEntries[0].value;
+  if (!adminRecord || adminRecord.id !== 'admin' || typeof adminRecord.password_hash !== 'string' || !adminRecord.password_hash.trim()) {
+    throw _error('backup admin credential is invalid.');
   }
 
   return Object.freeze({

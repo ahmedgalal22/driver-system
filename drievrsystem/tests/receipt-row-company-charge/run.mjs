@@ -7,7 +7,6 @@ const { FinancialService } = await import('./financial.js');
 const { ClientRepository } = await import('./services/clientRepository.js');
 const { ReceiptRepository } = await import('./services/receiptRepository.js');
 
-const U = 'receipt-row-company-charge-tester';
 let failures = 0;
 const ok = (condition, label) => {
   console.log(`${condition ? 'PASS' : 'FAIL'}  ${label}`);
@@ -19,10 +18,10 @@ const CHARGE = { reference_type: 'receipt_row_company_charge', effect: 'receipt_
 await DB.init();
 
 const OWNER_ID = uuid();
-const OFFICE_A = { id: uuid(), username: U, name: 'شركة أ', phone: null };
-const OFFICE_B = { id: uuid(), username: U, name: 'شركة ب', phone: null };
-const V1 = { id: uuid(), username: U, plate: '111 أ ب', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
-const V2 = { id: uuid(), username: U, plate: '222 ج د', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
+const OFFICE_A = { id: uuid(), name: 'شركة أ', phone: null };
+const OFFICE_B = { id: uuid(), name: 'شركة ب', phone: null };
+const V1 = { id: uuid(), plate: '111 أ ب', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
+const V2 = { id: uuid(), plate: '222 ج د', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
 await DB.add('offices', OFFICE_A);
 await DB.add('offices', OFFICE_B);
 await ClientRepository.saveVehicle(V1);
@@ -43,16 +42,14 @@ const mkRow = (over = {}) => ({
   advance: 0,
   net: 0,
   sarf: 0,
-  ...over,
-});
+  ...over });
 const mkReceipt = (rows) => ({
   receipt_date: '2026-08-10',
   client_id: OWNER_ID,
   client_type: 'owner',
   client_name: 'مالك اختبار',
   total: rows.reduce((sum, row) => sum + (Number(row.net) || 0), 0),
-  rows,
-});
+  rows });
 const officeBalanceCents = async (id) => Math.round((await FinancialService.getOfficeBalance(id)).balance * 100);
 const vehicleBalanceCents = async (id) => Math.round((await FinancialService.rebuildVehicleBalance(id)).balance * 100);
 const chargesFor = async (rowId, activeOnly = true) =>
@@ -139,8 +136,7 @@ const manual = await FinancialService.createManualOfficeBalanceEntry( {
   entry_type: 'deposit',
   amount: 20,
   date: '2026-08-10',
-  note: 'حركة يدوية مستقلة',
-});
+  note: 'حركة يدوية مستقلة' });
 const beforeDeleteManualBalance = await officeBalanceCents(OFFICE_A.id);
 await FinancialService.deleteReceipt( lifecycleId);
 ok((await chargesFor(lifecycleNew.row_id)).length === 0

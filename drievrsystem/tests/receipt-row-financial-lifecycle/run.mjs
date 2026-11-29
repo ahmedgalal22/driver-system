@@ -5,7 +5,6 @@ const { DB } = await import('./database.js');
 const { FinancialService } = await import('./financial.js');
 const { ClientRepository } = await import('./services/clientRepository.js');
 
-const U = 'vehicle-creation-lifecycle';
 const COMPANY = 'receipt_row_company_charge';
 const VEHICLE = 'receipt_row_vehicle_balance';
 const PAYMENT = 'receipt_row_payment_company';
@@ -20,9 +19,9 @@ const cents = value => Math.round(Number(value) * 100);
 
 await DB.init();
 const OWNER = uuid();
-const OFFICE = { id: uuid(), username: U, name: 'Office C', phone: null };
-const V1 = { id: uuid(), username: U, plate: 'C-1', owner_id: OWNER, owner_name: 'Owner C' };
-const V2 = { id: uuid(), username: U, plate: 'C-2', owner_id: OWNER, owner_name: 'Owner C' };
+const OFFICE = { id: uuid(), name: 'Office C', phone: null };
+const V1 = { id: uuid(), plate: 'C-1', owner_id: OWNER, owner_name: 'Owner C' };
+const V2 = { id: uuid(), plate: 'C-2', owner_id: OWNER, owner_name: 'Owner C' };
 await DB.add('offices', OFFICE);
 await ClientRepository.saveVehicle(V1);
 await ClientRepository.saveVehicle(V2);
@@ -32,12 +31,10 @@ const row = (over = {}) => ({
   vehicle_id: V1.id, vehicle_plate: V1.plate, driver_price: 1, driver_settlement_price: null,
   kartano: 'VC-1', date: '2026-03-10', loading: 'طنطا', destination: 'القاهرة',
   office: OFFICE.name, advance: 0, net: 100, sarf: 15, weight: 115, weight2: 0,
-  deficit: 0, officeAmount: 0, discount: 0, add: 0, ...over,
-});
+  deficit: 0, officeAmount: 0, discount: 0, add: 0, ...over });
 const payload = (rows, over = {}) => ({
   receipt_date: over.receipt_date || '2026-03-10', client_id: OWNER, client_type: 'owner',
-  client_name: 'Owner C', total: rows.reduce((sum, item) => sum + Number(item.net || 0), 0), rows, ...over,
-});
+  client_name: 'Owner C', total: rows.reduce((sum, item) => sum + Number(item.net || 0), 0), rows, ...over });
 const active = rows => rows.filter(entry => entry.is_reversed === false && entry.deleted_at === null);
 const entries = async rowId => DB.getByIndex('vehicle_ledger', 'by_reference_id', rowId);
 const effects = async rowId => {
@@ -47,8 +44,7 @@ const effects = async rowId => {
     company: live.filter(entry => entry.reference_type === COMPANY && entry.effect === COMPANY),
     vehicle: live.filter(entry => entry.reference_type === VEHICLE && entry.effect === VEHICLE),
     payment: live.filter(entry => entry.reference_type === PAYMENT && entry.effect === PAYMENT),
-    legacyVehicle: live.filter(entry => entry.reference_type === 'receipt_row_payment_vehicle'),
-  };
+    legacyVehicle: live.filter(entry => entry.reference_type === 'receipt_row_payment_vehicle') };
 };
 const vehicleBalance = async id => cents((await FinancialService.rebuildVehicleBalance(id)).balance);
 const officeBalance = async () => cents((await FinancialService.getOfficeBalance(OFFICE.id)).balance);

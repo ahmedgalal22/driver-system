@@ -41,8 +41,8 @@ function materialize(source, name, bindings) {
 await DB.init();
 
 console.log('\n— schema and exclusion contract —');
-ok(DB_SRC.includes('const DB_VERSION = 17;') && !!DB.STORES.mainCapitalTreasury,
-  'v17 retains the Dashboard-only mainCapitalTreasury store');
+ok(DB_SRC.includes('const DB_VERSION = 1;') && !!DB.STORES.mainCapitalTreasury,
+  'v1 retains the Dashboard-only mainCapitalTreasury store');
 ok(DB.STORES.mainCapitalTreasury.keyPath === 'id'
    && DB.STORES.mainCapitalTreasury.autoIncrement === false
    && !DB.STORES.mainCapitalTreasury.indexes.some(i => i.name === 'by_username')
@@ -74,8 +74,7 @@ const addCapital = materialize(sourceAddCapital, '_addCapitalTransaction', {
   _uuid: () => crypto.randomUUID(),
   _todayISO: () => '2026-08-29',
   DOMAIN_EVENT,
-  window: { dispatchEvent: event => emitted.push(event.type) },
-});
+  window: { dispatchEvent: event => emitted.push(event.type) } });
 
 await addCapital(CAPITAL_ENTRY_TYPE.DEPOSIT, 250.75, 'رأس مال افتتاحي', '2026-08-01');
 await addCapital(CAPITAL_ENTRY_TYPE.WITHDRAW, 50.25, 'سحب تشغيلي', '2026-08-02');
@@ -102,8 +101,7 @@ const renderDocument = {
     if (id === 'capitalTableBody') return tableBody;
     if (id === 'capitalBalanceVal') return balanceEl;
     return null;
-  },
-};
+  } };
 const STATE = { capitalSearchQuery: 'سحب' };
 const sourceRenderCapital = extractFunction(DASHBOARD_SRC, '_renderCapitalTreasury');
 const renderCapital = materialize(sourceRenderCapital, '_renderCapitalTreasury', {
@@ -112,8 +110,7 @@ const renderCapital = materialize(sourceRenderCapital, '_renderCapitalTreasury',
   STATE,
   CAPITAL_ENTRY_TYPE,
   _getCapitalTransactions: () => DashboardRepository.getCapitalTransactions(),
-  _esc: value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
-});
+  _esc: value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;') });
 await renderCapital();
 ok(balanceEl.textContent.includes('1,199.50') || balanceEl.textContent.includes('1199.50'),
   'Capital balance is all active deposits minus all active withdrawals');
@@ -146,8 +143,7 @@ const printableRows = [{
       { textContent: '+250.75' },
       { textContent: 'رأس مال افتتاحي' },
     ];
-  },
-}, {
+  } }, {
   textContent: '2026-08-02 سحب -50.25 سحب تشغيلي',
   querySelectorAll() {
     return [
@@ -156,8 +152,7 @@ const printableRows = [{
       { textContent: '-50.25' },
       { textContent: 'سحب تشغيلي' },
     ];
-  },
-}];
+  } }];
 let printed = null;
 const sourcePrintCapital = extractFunction(DASHBOARD_SRC, '_printCapitalTreasury');
 const printCapital = materialize(sourcePrintCapital, '_printCapitalTreasury', {
@@ -165,8 +160,7 @@ const printCapital = materialize(sourcePrintCapital, '_printCapitalTreasury', {
   alert: () => { throw new Error('print should have rows'); },
   printHTML: (doc, options) => { printed = { doc, options }; },
   buildPrintDocument: config => config,
-  Money,
-});
+  Money });
 printCapital();
 ok(printed?.doc?.title === 'طباعة كشف الخزنة الرئيسية'
    && printed.doc.body.includes('إجمالي الإيداعات')
@@ -183,14 +177,12 @@ const attachSource = extractFunction(DASHBOARD_SRC, '_attachListeners');
 const attachBindings = {
   document: {
     addEventListener: () => {},
-    getElementById: id => id === 'dashboardPage' ? { classList: { contains: () => false } } : null,
-  },
+    getElementById: id => id === 'dashboardPage' ? { classList: { contains: () => false } } : null },
   window: { addEventListener: (type, listener) => windowListeners.set(type, listener) },
   DOMAIN_EVENT: {
     CAPITAL_CHANGED: 'capital:changed',
     RECEIPTS_CHANGED: 'receipts:changed',
-    OFFICES_CHANGED: 'offices:changed',
-  },
+    OFFICES_CHANGED: 'offices:changed' },
   _setQuickFilterRange: () => {},
   _syncQuickRangeButtons: () => {},
   _refreshDashboard: async () => { refreshCalls++; },
@@ -201,8 +193,7 @@ const attachBindings = {
   confirm: () => false,
   _deleteCapitalTransaction: async () => {},
   _printCapitalTreasury: () => {},
-  _renderCapitalTreasury: async () => {},
-};
+  _renderCapitalTreasury: async () => {} };
 const attachKeys = Object.keys(attachBindings);
 const attachListeners = new Function(
   ...attachKeys,

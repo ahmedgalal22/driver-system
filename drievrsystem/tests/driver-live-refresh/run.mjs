@@ -48,8 +48,7 @@ const document = {
   querySelectorAll(selector) {
     if (selector !== '#receiptTableBody .receipt-data') throw new Error(`unexpected selector: ${selector}`);
     return rows;
-  },
-};
+  } };
 const refreshedDrivers = [
   { id: renamedDriverId, name: 'أحمد علي' },
   { id: sameDisplayNameDriverId, name: 'أحمد' },
@@ -69,16 +68,14 @@ const refreshScope = new Function('document', 'refreshedDrivers', `
   ${extractFn(SRC, '_receiptRefreshDriverOptions')}
   return {
     refresh: _receiptRefreshDriverOptions,
-    loadCalls: () => loadCalls,
-  };
+    loadCalls: () => loadCalls };
 `)(document, refreshedDrivers);
 
 console.log('\n— stable-ID rename propagation —');
 await refreshScope.refresh({
   driverId: renamedDriverId,
   driverName: 'أحمد علي',
-  previousName: 'أحمد',
-});
+  previousName: 'أحمد' });
 ok(refreshScope.loadCalls() === 1, 'drivers:changed refresh reloads the autocomplete cache once');
 ok(rows[0].value === 'أحمد علي' && rows[0].dataset.driverId === renamedDriverId,
   'the row selected as the renamed driver updates its display name and retains its ID');
@@ -94,8 +91,7 @@ const acInput = {
   value: '',
   dataset: {},
   focusCalls: 0,
-  focus() { this.focusCalls++; },
-};
+  focus() { this.focusCalls++; } };
 const commitScope = new Function('input', `
   const _driverAC = { input };
   let closed = 0;

@@ -30,8 +30,7 @@ const searchEl = { value: '', dataset: {}, addEventListener() {} };
 const messageEl = {
   textContent: '',
   classList: { toggle(_name, hidden) { messageEl.hidden = hidden; } },
-  hidden: true,
-};
+  hidden: true };
 let rendered = [];
 let filteredTotal = [];
 const api = new Function('document', '_renderKartaTable', '_renderFilteredKartaPriceTotal', `
@@ -55,8 +54,7 @@ const api = new Function('document', '_renderKartaTable', '_renderFilteredKartaP
     apply: _applyKartaFilters,
     setStatus: value => { _kartaStatusFilter = value; },
     source: () => _currentKartas,
-    batchDateFilterActive: () => batchDateFilterState,
-  };
+    batchDateFilterActive: () => batchDateFilterState };
 `)(
   {
     getElementById(id) {
@@ -64,10 +62,8 @@ const api = new Function('document', '_renderKartaTable', '_renderFilteredKartaP
         kartaFromDate: fromEl,
         kartaToDate: toEl,
         kartaSearchInput: searchEl,
-        kartaDateFilterMessage: messageEl,
-      }[id] || null;
-    },
-  },
+        kartaDateFilterMessage: messageEl }[id] || null;
+    } },
   rows => { rendered = rows; },
   rows => { filteredTotal = rows; },
 );

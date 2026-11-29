@@ -46,8 +46,7 @@ const api = new Function('Money', 'document', '_fmt', '_renderKartaTable', `
   return {
     apply: _applyKartaFilters,
     setFilter: (value) => { _kartaStatusFilter = value; },
-    sum: _sumKartaPrices,
-  };
+    sum: _sumKartaPrices };
 `)(
   { toCents: (value) => Math.round((Number(value) || 0) * 100), toDecimal: (value) => Math.round(Number(value) || 0) / 100 },
   { getElementById: (id) => id === 'kartaFilteredTotalPrice' ? totalEl : id === 'kartaSearchInput' ? searchEl : null },

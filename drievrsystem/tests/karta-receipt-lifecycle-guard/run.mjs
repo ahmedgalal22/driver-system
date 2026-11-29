@@ -6,7 +6,6 @@ const { DB } = await import('./database.js');
 const { FinancialService } = await import('./financial.js');
 const { ClientRepository } = await import('./services/clientRepository.js');
 
-const U = 'karta-receipt-lifecycle-guard-tester';
 let failures = 0;
 const ok = (condition, label) => {
   console.log(`${condition ? 'PASS' : 'FAIL'}  ${label}`);
@@ -20,8 +19,8 @@ const uuid = () => crypto.randomUUID();
 await DB.init();
 
 const OWNER_ID = uuid();
-const DRIVER = { id: uuid(), username: U, name: 'سائق اختبار', phone: null };
-const VEHICLE = { id: uuid(), username: U, plate: '111 أ ب', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
+const DRIVER = { id: uuid(), name: 'سائق اختبار', phone: null };
+const VEHICLE = { id: uuid(), plate: '111 أ ب', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
 await ClientRepository.saveDriver(DRIVER);
 await ClientRepository.saveVehicle(VEHICLE);
 
@@ -32,8 +31,7 @@ const mkRow = ({ row_id = uuid(), price = 50, kartano = row_id }) => ({
   vehicle_id: VEHICLE.id, vehicle_plate: VEHICLE.plate,
   driver_price: 10, driver_settlement_price: price,
   loading: 'طنطا', destination: 'القاهرة', office: null,
-  advance: 0, weight: 1, deficit: 0, officeAmount: 0, discount: 0, add: 0, net: 10, sarf: 0, kartano,
-});
+  advance: 0, weight: 1, deficit: 0, officeAmount: 0, discount: 0, add: 0, net: 10, sarf: 0, kartano });
 
 function payload(rows) {
   return {
@@ -42,8 +40,7 @@ function payload(rows) {
     client_type: 'owner',
     client_name: 'مالك اختبار',
     total: rows.length * 10,
-    rows,
-  };
+    rows };
 }
 
 async function createReceipt(rows) {
@@ -55,8 +52,7 @@ async function snapshot(receiptId) {
   return JSON.stringify({
     receipts: await all('receipts', { id: receiptId }),
     rows: await all('receipt_rows', { receipt_id: receiptId }),
-    ledger: await all('vehicle_ledger'),
-  });
+    ledger: await all('vehicle_ledger') });
 }
 const activeKarta = async (rowId) => (await DB.getByIndex('vehicle_ledger', 'by_reference_id', rowId))
   .filter(entry => entry.is_reversed === false
@@ -81,8 +77,7 @@ async function settleSingle(row) {
     driver_id: DRIVER.id,
     amount: 50,
     date: '2026-10-05',
-    note: 'تسوية اختبار',
-  });
+    note: 'تسوية اختبار' });
 }
 
 console.log('\n— ordinary receipt lifecycle remains unchanged without Karta settlement —');
@@ -198,12 +193,10 @@ ok(reversedDeleteHistory.length === 3
 console.log('\n— partial/corrupt Karta evidence blocks both lifecycle operations —');
 const PARTIAL_UPDATE = mkRow({ kartano: 'PARTIAL-UPDATE' });
 const partialUpdateReceipt = await createReceipt([PARTIAL_UPDATE]);
-await DB.add('vehicle_ledger', {
-  username: U, owner_id: DRIVER.id, owner_name: null, client_id: null, client_type: 'driver',
+await DB.add('vehicle_ledger', { owner_id: DRIVER.id, owner_name: null, client_id: null, client_type: 'driver',
   type: 'driver_karta_payment', amount: -5000, price: 5000, vehicle_id: VEHICLE.id,
   reference_type: 'receipt_row', reference_id: PARTIAL_UPDATE.row_id,
-  date: '2026-10-05', applied_at: '2026-10-05T10:00:00', is_reversed: false, note: 'حالة جزئية',
-});
+  date: '2026-10-05', applied_at: '2026-10-05T10:00:00', is_reversed: false, note: 'حالة جزئية' });
 const partialUpdateBefore = await snapshot(partialUpdateReceipt.receipt.id);
 ok(await rejects(() => FinancialService.updateReceipt( partialUpdateReceipt.receipt.id, payload([mkRow({ kartano: 'PARTIAL-NEW' })]))),
   'partial active Karta state blocks receipt update');
@@ -212,12 +205,10 @@ ok((await snapshot(partialUpdateReceipt.receipt.id)) === partialUpdateBefore,
 
 const PARTIAL_DELETE = mkRow({ kartano: 'PARTIAL-DELETE' });
 const partialDeleteReceipt = await createReceipt([PARTIAL_DELETE]);
-await DB.add('vehicle_ledger', {
-  username: U, owner_id: OWNER_ID, owner_name: 'مالك اختبار', client_id: OWNER_ID, client_type: 'owner',
+await DB.add('vehicle_ledger', { owner_id: OWNER_ID, owner_name: 'مالك اختبار', client_id: OWNER_ID, client_type: 'owner',
   vehicle_id: VEHICLE.id, vehicle_plate: VEHICLE.plate, type: 'withdraw', effect: 'karta_settlement_charge', amount: 5000,
   reference_type: 'receipt_row', reference_id: PARTIAL_DELETE.row_id,
-  date: '2026-10-05', applied_at: '2026-10-05T10:00:00', is_reversed: false, note: 'حالة جزئية',
-});
+  date: '2026-10-05', applied_at: '2026-10-05T10:00:00', is_reversed: false, note: 'حالة جزئية' });
 const partialDeleteBefore = await snapshot(partialDeleteReceipt.receipt.id);
 ok(await rejects(() => FinancialService.deleteReceipt( partialDeleteReceipt.receipt.id)),
   'partial active Karta state blocks receipt delete');

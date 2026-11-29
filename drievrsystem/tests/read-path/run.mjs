@@ -25,7 +25,6 @@ const { ReceiptReadRepository } = await import('./services/receiptReadRepository
 const { Money } = await import('./money.js');
 const { calculateWeightTotal } = await import('./services/financialCalculator.js');
 
-const U = 'tester';
 let failures = 0;
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) failures++; };
 const uuid = () => crypto.randomUUID();
@@ -39,7 +38,7 @@ const officeB = await DB.add('offices', { name: 'شركة ب' });
 // fixture vehicle must be a registered vehicle record — identical seeding
 // to the proven write-path harness (tests/write-path/run.mjs).
 for (const [id, plate] of [['veh-1', '111 أ ب'], ['veh-2', '222 ج د'], ['veh-3', '333 هـ و'], ['veh-9', '999 ز ح']]) {
-  await DB.add('vehicles', { id, username: U, plate, owner_id: 'owner-1', owner_name: 'مالك اختبار' });
+  await DB.add('vehicles', { id, plate, owner_id: 'owner-1', owner_name: 'مالك اختبار' });
 }
 
 const row1 = () => ({ row_id: uuid(), _type: 'data', owner_id: 'owner-1', owner_name: 'مالك اختبار',
@@ -63,18 +62,15 @@ const hdr = (over = {}) => ({
   receipt_date: '2026-07-27',
   client_id: 'owner-1', client_type: 'owner', client_name: 'مالك اختبار',
   total: 1150,
-  ...over,
-});
+  ...over });
 
 const R1 = (await FinancialService.createReceipt( hdr({ rows: [row1(), row2()] }))).receipt.id;
 // update 2→3 rows (same arithmetic family as the proven write-path harness)
 await FinancialService.updateReceipt( R1, hdr({
   total: 1800,
-  rows: [row1(), row2(), row3()],
-}));
+  rows: [row1(), row2(), row3()] }));
 const R2 = (await FinancialService.createReceipt( hdr({
-  total: 100, rows: [rowX()],
-}))).receipt.id;
+  total: 100, rows: [rowX()] }))).receipt.id;
 await FinancialService.deleteReceipt( R2);
 
 // ─── GROUP 1: repository semantics over real normalized data ───────────────
@@ -121,7 +117,7 @@ async function _loadReceiptRowsProjection(receipts) {
 
 // ─── GROUP 2: dashboard.js pipeline (extracted verbatim, real repositories) ─
 console.log('\n— GROUP 2: dashboard.js pipeline —');
-const allReceipts = await ReceiptRepository.getAll(U);
+const allReceipts = await ReceiptRepository.getAll();
 const activeReceipts = (allReceipts || []).filter(r => {
   if (!r || r.deleted_at !== null) return false;
   return true; // no date range in this scenario
@@ -223,14 +219,14 @@ const headerR1 = await ReceiptRepository.getById(R1); // kept for GROUP 5
 
 // An unknown row company now fails before receipt creation so no company charge
 // can be associated with an invented office.
-const receiptCountBeforeUnknown = (await ReceiptRepository.getAll(U)).length;
+const receiptCountBeforeUnknown = (await ReceiptRepository.getAll()).length;
 let threw = null;
 try {
   await FinancialService.createReceipt( hdr({ total: 100,
     rows: [{ ...rowX(), office: 'شركة وهمية' }] }));
 } catch (e) { threw = e.message; }
 ok(/unknown office/.test(threw || '')
-  && (await ReceiptRepository.getAll(U)).length === receiptCountBeforeUnknown,
+  && (await ReceiptRepository.getAll()).length === receiptCountBeforeUnknown,
   `unknown-office receipt creation fails before persistence ("${threw}")`);
 
 // ─── GROUP 4: static assertions on the REAL modified sources ───────────────

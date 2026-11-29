@@ -7,8 +7,7 @@ const page = { innerHTML: '' }, tbody = { innerHTML: '' }, search = { value: '' 
 globalThis.document = {
   body: { dataset: {} },
   getElementById: id => ({ officesPage: page, officesTableBody: tbody, officeSearch: search, officesInlineMsg: msg, officeModal: {} })[id] || null,
-  addEventListener: (type, cb) => { listeners[type] = cb; },
-};
+  addEventListener: (type, cb) => { listeners[type] = cb; } };
 globalThis.window = globalThis;
 window.addEventListener = () => {};
 const events = [];
@@ -46,7 +45,7 @@ assert.match(tbody.innerHTML, /data-action="office-edit"/);
 console.log('PASS list uses existing projection for positive and negative balances');
 
 const owner = crypto.randomUUID();
-const vehicle = { id: crypto.randomUUID(), username: U, plate: 'T-1', owner_id: owner, owner_name: 'Owner' };
+const vehicle = { id: crypto.randomUUID(), plate: 'T-1', owner_id: owner, owner_name: 'Owner' };
 await ClientRepository.saveVehicle(vehicle);
 const row = { row_id: crypto.randomUUID(), owner_id: owner, vehicle_id: vehicle.id, vehicle_plate: vehicle.plate,
   office: office.name, driver_price: 1, advance: 0, weight: 115, deficit: 0, officeAmount: 0, discount: 0, add: 0, net: 100, sarf: 15 };
@@ -68,8 +67,8 @@ await DB.add('receipt_rows', rowOfDeletedReceipt);
 await DB.delete('receipts', deletedReceipt.id);
 const foreign = { row_id: crypto.randomUUID(), receipt_id: crypto.randomUUID(), office: 'Original' };
 await DB.add('receipt_rows', foreign);
-const foreignReceipt = await DB.add('receipts', { id: crypto.randomUUID(), username: 'audit-origin' });
-const foreignLinkedRow = { row_id: crypto.randomUUID(), receipt_id: foreignReceipt.id, username: 'audit-origin', office: 'Original' };
+const foreignReceipt = await DB.add('receipts', { id: crypto.randomUUID() });
+const foreignLinkedRow = { row_id: crypto.randomUUID(), receipt_id: foreignReceipt.id, office: 'Original' };
 await DB.add('receipt_rows', foreignLinkedRow);
 const beforeOffice = await DB.getById('offices', office.id);
 const beforeRows = await Promise.all([row.row_id, row2.row_id].map(id => DB.getById('receipt_rows', id)));
@@ -85,8 +84,7 @@ for (const failAt of ['after-first-row', 'office-write']) {
       const result = await tx.update(store, id, patch);
       if (store === 'receipt_rows' && ++writes === 1 && failAt === 'after-first-row') throw new Error('injected after row write');
       return result;
-    },
-  }), meta);
+    } }), meta);
   try { await assert.rejects(OfficesService.updateOffice( office.id, { name: specialName }), /injected/); }
   finally { OfficeRepository.transaction = originalTransaction; }
   assert.ok(writes >= 1);
@@ -98,8 +96,7 @@ await DB.add('offices', { id: crypto.randomUUID(), name: 'Global collision' });
 OfficeRepository.transaction = (callback, meta) => originalTransaction(async tx => callback({
   ...tx, async update(store, id, patch) {
     return tx.update(store, id, store === 'offices' ? { ...patch, name: 'Global collision' } : patch);
-  },
-}), meta);
+  } }), meta);
 try { await assert.rejects(OfficesService.updateOffice( office.id, { name: specialName })); }
 finally { OfficeRepository.transaction = originalTransaction; }
 assert.deepEqual(await DB.getById('offices', office.id), beforeOffice);
@@ -121,8 +118,8 @@ const tr = { dataset: { id: office.id }, querySelector: selector => selector ===
 await listeners.click({ target: action('office-save', office.id, tr) });
 const updatedOffice = await DB.getById('offices', office.id);
 // Transaction audit timestamp/user are expected to change; every business field is untouched.
-const { name: _oldName, updated_at: _oldAt, updated_by: _oldBy, ...oldFields } = beforeOffice;
-const { name: _newName, updated_at: _newAt, updated_by: _newBy, ...newFields } = updatedOffice;
+const { name: _oldName, updated_at: _oldAt, ...oldFields } = beforeOffice;
+const { name: _newName, updated_at: _newAt, ...newFields } = updatedOffice;
 assert.deepEqual(newFields, oldFields);
 assert.equal(updatedOffice.name, specialName);
 for (const id of [row.row_id, row2.row_id]) assert.equal((await DB.getById('receipt_rows', id)).office, specialName);
@@ -165,7 +162,7 @@ const auditEdit = await OfficesService.updateOffice(office.id, { phone: '456' })
 assert.equal(!('username' in auditEdit), true, 'offices have no username');
 assert.equal((await DB.getById('offices', office.id)).phone, '456');
 assert.equal((await DB.getById('offices', office.id)).name, specialName);
-console.log('PASS duplicate names rejected and edits preserve the original audit username');
+console.log('PASS duplicate names rejected and edits preserve office data');
 
 // Exercise the actual receipt-form helper without reconstructing the user's draft.
 const src = readFileSync('./receipts.src.js', 'utf8');
@@ -176,16 +173,15 @@ const draft = draftRows.map(row => row.office);
 let optionsHtml = '';
 const draftDocument = { querySelectorAll: selector => { assert.equal(selector, '#receiptTableBody .receipt-office'); return draft; }, getElementById: () => ({ set innerHTML(value) { optionsHtml = value; } }) };
 const scope = new Function('document', 'offices', `
-  const _currentUsername = () => '${U}';
   const ReceiptsModule = { getOffices: async () => offices };
   ${src.slice(start, end)}
   return { refresh: _refreshRenamedOfficeInDraft, load: loadOfficesForReceipt, escape: _escapeOfficeOption };
 `)(draftDocument, [updatedOffice]);
-scope.refresh({ username: U, previousName: 'Original', officeName: specialName });
+scope.refresh({ previousName: 'Original', officeName: specialName });
 assert.deepEqual(draft.map(input => input.value), [specialName, 'Other', 'Original extra']);
 assert.deepEqual({ loading: draftRows[0].loading, net: draftRows[0].net, note: draftRows[0].note }, { loading: 'unsaved load', net: '42', note: 'keep me' });
 assert.equal(draftRows[1].loading, 'another unsaved value');
-scope.refresh({ username: 'audit-origin', previousName: specialName, officeName: 'Shared name' });
+scope.refresh({ previousName: specialName, officeName: 'Shared name' });
 assert.equal(draft[0].value, 'Shared name');
 assert.equal(scope.escape(specialName), 'New &quot;office&quot; &amp; &lt;partners&gt; &#39;Ltd&#39;');
 await scope.load();

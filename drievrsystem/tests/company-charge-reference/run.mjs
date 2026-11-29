@@ -8,7 +8,6 @@ const { FinancialService } = await import('./financial.js');
 const { ReceiptRepository } = await import('./services/receiptRepository.js');
 const { ClientRepository } = await import('./services/clientRepository.js');
 
-const U = 'company-charge-reference-tester';
 let failures = 0;
 const ok = (condition, label) => {
   console.log(`${condition ? 'PASS' : 'FAIL'}  ${label}`);
@@ -35,8 +34,8 @@ function extractFn(src, name) {
 
 await DB.init();
 const OWNER_ID = uuid();
-const OFFICE = { id: uuid(), username: U, name: 'شركة الاختبار', phone: null };
-const VEHICLE = { id: uuid(), username: U, plate: '123 أ ب', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
+const OFFICE = { id: uuid(), name: 'شركة الاختبار', phone: null };
+const VEHICLE = { id: uuid(), plate: '123 أ ب', owner_id: OWNER_ID, owner_name: 'مالك اختبار' };
 await DB.add('offices', OFFICE);
 await ClientRepository.saveVehicle(VEHICLE);
 
@@ -44,18 +43,15 @@ const mkRow = (kartano, net, sarf) => ({
   _type: 'data', row_id: uuid(), owner_id: OWNER_ID, owner_name: 'مالك اختبار',
   driver_id: null, vehicle_id: VEHICLE.id, vehicle_plate: VEHICLE.plate,
   driver_price: 0, loading: 'طنطا', destination: 'القاهرة', office: OFFICE.name,
-  advance: 0, weight: 0, deficit: 0, officeAmount: 0, discount: 0, add: net + sarf, kartano, net, sarf,
-});
+  advance: 0, weight: 0, deficit: 0, officeAmount: 0, discount: 0, add: net + sarf, kartano, net, sarf });
 const rowA = mkRow('1258', 100, 20);
 const rowB = mkRow('1260', 80, 10);
 await FinancialService.createReceipt( {
   receipt_date: '2026-08-10', client_id: OWNER_ID, client_type: 'owner', client_name: 'مالك اختبار',
-  total: 180, rows: [rowA, rowB],
-});
+  total: 180, rows: [rowA, rowB] });
 await FinancialService.setReceiptRowPaymentStatus( rowA.row_id, 'paid');
 const manual = await FinancialService.createManualOfficeBalanceEntry( {
-  office_id: OFFICE.id, entry_type: 'deposit', amount: 50, date: '2026-08-10', note: 'إيداع تشغيل',
-});
+  office_id: OFFICE.id, entry_type: 'deposit', amount: 50, date: '2026-08-10', note: 'إيداع تشغيل' });
 
 const balanceData = await FinancialService.getOfficeBalance(OFFICE.id);
 const resolveReferences = new Function('ReceiptRepository', `
@@ -116,8 +112,7 @@ const persistedFields = (entries) => entries.map(entry => ({
   reference_type: entry.reference_type,
   reference_id: entry.reference_id,
   effect: entry.effect,
-  note: entry.note,
-}));
+  note: entry.note }));
 const balanceAfterDisplayResolution = await FinancialService.getOfficeBalance(OFFICE.id);
 ok(balanceAfterDisplayResolution.balance === balanceData.balance
   && balanceAfterDisplayResolution.deposit_total === balanceData.deposit_total

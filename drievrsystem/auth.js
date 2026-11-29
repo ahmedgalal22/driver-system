@@ -1,6 +1,6 @@
 /**
  * auth.js — consolidated module
- * Internal structure: Constants → State → Services → Helpers → Rendering → Events → Public API → Boot
+ * Single-operator: fixed admin credential
  */
 
 import { AuthRepository } from './services/authRepository.js';
@@ -12,6 +12,7 @@ import { DB } from './database.js';
 // ========================================
 
 const SESSION_KEY = 'session';
+const ADMIN_ID = 'admin';
 
 function _assertString(value, label) {
   if (typeof value !== 'string' || value.trim() === '') {
@@ -30,13 +31,6 @@ function _toHex(buffer) {
   return Array.from(new Uint8Array(buffer))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
-}
-
-function _uuid() {
-  if (!crypto || typeof crypto.randomUUID !== 'function') {
-    throw new Error('[Auth] crypto.randomUUID is required');
-  }
-  return crypto.randomUUID();
 }
 
 async function hashPassword(password) {
@@ -61,43 +55,39 @@ async function initialize() {
 }
 
 async function createInitialAdmin() {
-  // Never replace or reactivate a stored admin, including a soft-deleted one.
-  const existing = await DB.findByFields('users', { username: 'admin' }, { includeDeleted: true });
-  if (existing.length > 0) return null;
+  const existing = await AuthRepository.getAdminCredentials();
+  if (existing) return null;
 
   const adminPayload = {
-    id: _uuid(),
-    username: 'admin',
+    id: ADMIN_ID,
     password_hash: await hashPassword('admin123'),
   };
-  await AuthRepository.saveUser(adminPayload);
+  await AuthRepository.saveAdminCredentials(adminPayload);
   return adminPayload;
 }
 
-async function login(username, password) {
-  const cleanUsername = _assertString(username, 'username');
+async function login(password) {
   const cleanPassword = _assertString(password, 'password');
 
   await initialize();
-  if (cleanUsername !== 'admin') throw new Error('Invalid credentials');
   await createInitialAdmin();
 
-  const user = await AuthRepository.getUser(cleanUsername);
+  const credentials = await AuthRepository.getAdminCredentials();
 
-  if (!user) {
+  if (!credentials) {
     throw new Error('Invalid credentials');
   }
 
-  const ok = await verifyPassword(cleanPassword, user.password_hash);
+  const ok = await verifyPassword(cleanPassword, credentials.password_hash);
   if (!ok) {
     throw new Error('Invalid credentials');
   }
 
   localStorage.setItem(SESSION_KEY, JSON.stringify({
-    username: user.username,
+    authenticated: true,
   }));
 
-  return user;
+  return credentials;
 }
 
 function logout() {
@@ -119,11 +109,10 @@ function getSession() {
   }
 
   if (!parsed || typeof parsed !== 'object') return null;
-  if (typeof parsed.username !== 'string' || parsed.username.trim() === '') return null;
-  if (parsed.username !== 'admin') return null;
+  if (parsed.authenticated !== true) return null;
 
   return {
-    username: parsed.username,
+    authenticated: true,
   };
 }
 
@@ -154,17 +143,13 @@ const AuthService = Object.freeze({
 
 const AuthModule = Object.freeze({
   initialize: () => AuthService.initialize(),
-  login: (username, password) => AuthService.login(username, password),
+  login: (...args) => AuthService.login(...args),
   logout: () => AuthService.logout(),
   getSession: () => AuthService.getSession(),
   requireSession: () => AuthService.requireSession(),
 });
 
 
-
-// ========================================
-// Helpers
-// ========================================
 
 // ========================================
 // Login Page — Events / Boot
@@ -188,11 +173,10 @@ async function _handleSubmit(event) {
   event.preventDefault();
   _setError('');
 
-  const username = _byId('username')?.value;
   const password = _byId('password')?.value;
 
   try {
-    await AuthModule.login(username, password);
+    await AuthModule.login(password);
     window.location.href = 'index.html';
   } catch (err) {
     const message = err?.message;

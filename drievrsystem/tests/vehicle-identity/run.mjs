@@ -10,7 +10,6 @@ const { DB } = await import('./database.js');
 const { FinancialService } = await import('./financial.js');
 const { ClientRepository } = await import('./services/clientRepository.js');
 
-const U = 'vehicle-identity-tester';
 let failures = 0;
 const ok = (cond, label) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}`); if (!cond) failures++; };
 const J = (v) => JSON.stringify(v);
@@ -120,14 +119,12 @@ const rowPayload = () => ({
   car: v1.plate, vehicle_id: v1.id, vehicle_plate: v1.plate,
   loading: 'طنطا', taktik: 'القاهرة', type: 'نشا', office: 'شركة أ',
   weight: 10, weight2: 5, deficit: 1, weightTotal: 9.999,
-  driver_price: 100, advance: 50, officeAmount: 25, discount: 0, sarf: 0, add: 0, net: 924.9,
-});
+  driver_price: 100, advance: 50, officeAmount: 25, discount: 0, sarf: 0, add: 0, net: 924.9 });
 const created = await FinancialService.createReceipt( {
   receipt_date: '2026-08-10',
   client_id: rec.id, client_type: 'owner', client_name: rec.name,
   total: 500,
-  rows: [rowPayload()],
-});
+  rows: [rowPayload()] });
 const liveRows = async (rid) => (await import('./services/receiptReadRepository.js'))
   .ReceiptReadRepository.getReceiptRowsByReceipt(rid);
 const RID = created.receipt.id;
@@ -143,8 +140,7 @@ const edited = await FinancialService.updateReceipt( RID, {
   receipt_date: '2026-08-10',
   client_id: rec.id, client_type: 'owner', client_name: rec.name,
   total: 500,
-  rows: [rowPayload()],
-});
+  rows: [rowPayload()] });
 const eRows = await liveRows(RID);
 ok(eRows.length === 1 && String(eRows[0].vehicle_id) === String(v1.id) && eRows[0].vehicle_plate === '123 أ ب',
   'editing the receipt preserves the same vehicle/owner relationship (vehicle_id + plate unchanged)');
@@ -156,8 +152,7 @@ try {
   await FinancialService.createReceipt( {
     receipt_date: '2026-08-10',
     client_id: rec.id, client_type: 'owner', client_name: rec.name,
-    rows: [{ ...rowPayload(), row_id: uuid(), owner_id: '', vehicle_id: String(v1.id) }],
-  });
+    rows: [{ ...rowPayload(), row_id: uuid(), owner_id: '', vehicle_id: String(v1.id) }] });
 } catch (e) { noOwnerErr = e.message; }
 ok(/owner_id must be a non-empty/.test(noOwnerErr || ''), `receipt with no resolved owner is rejected ("${noOwnerErr.slice(0, 70)}…")`);
 let noVehErr = '';
@@ -165,8 +160,7 @@ try {
   await FinancialService.createReceipt( {
     receipt_date: '2026-08-10',
     client_id: rec.id, client_type: 'owner', client_name: rec.name,
-    rows: [{ ...rowPayload(), row_id: uuid(), owner_id: String(rec.id), vehicle_id: '' }],
-  });
+    rows: [{ ...rowPayload(), row_id: uuid(), owner_id: String(rec.id), vehicle_id: '' }] });
 } catch (e) { noVehErr = e.message; }
 ok(/vehicle_id must be a non-empty/.test(noVehErr || ''), `receipt with no resolved vehicle is rejected ("${noVehErr.slice(0, 70)}…")`);
 

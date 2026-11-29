@@ -6,7 +6,6 @@ const { DB } = await import('./database.js');
 const { DateUtils } = await import('./dateUtils.js');
 const { classifyBusinessDate, diagnoseVehicleLedgerDates } = await import('./services/ledgerIntegrityDiagnostics.js');
 
-const U = 'vehicle-ledger-date-integrity-tester';
 let failures = 0;
 const ok = (condition, label) => {
   console.log(`${condition ? 'PASS' : 'FAIL'}  ${label}`);
@@ -40,11 +39,8 @@ async function addLedger({
   effect = null,
   reference_type = 'fixture',
   reference_id = uuid(),
-  maintenance_type = undefined,
-}) {
-  const payload = {
-    username: U,
-    owner_id: OWNER_ID,
+  maintenance_type = undefined }) {
+  const payload = { owner_id: OWNER_ID,
     owner_name: 'مالك اختبار',
     client_id: OWNER_ID,
     client_type: 'owner',
@@ -59,8 +55,7 @@ async function addLedger({
     applied_at: '2026-06-15T10:00:00',
     is_reversed: false,
     note: 'تاريخ تشخيصي',
-    ...(maintenance_type ? { maintenance_type } : {}),
-  };
+    ...(maintenance_type ? { maintenance_type } : {}) };
   return DB.add('vehicle_ledger', payload);
 }
 
@@ -83,7 +78,7 @@ const manualVehicle = await addLedger({ type: 'deposit', amount: 2100, date: '20
 
 // Reversed/deleted rows must not enter active report population.
 const reversedInvalid = await addLedger({ type: 'withdraw', amount: 2200, date: 'bad-date', reference_type: 'reversed_invalid' });
-await DB.update('vehicle_ledger', reversedInvalid.id, { is_reversed: true, reversed_at: '2026-06-15T10:00:00', reversed_by: U });
+await DB.update('vehicle_ledger', reversedInvalid.id, { is_reversed: true, reversed_at: '2026-06-15T10:00:00' });
 const deletedInvalid = await addLedger({ type: 'deposit', amount: 2300, date: 'also-bad', reference_type: 'deleted_invalid' });
 await DB.delete('vehicle_ledger', deletedInvalid.id);
 
@@ -95,16 +90,14 @@ await addLedger({
   date: '2026-06-13',
   effect: 'manual_driver_balance',
   reference_type: 'manual_driver_balance',
-  reference_id: uuid(),
-});
+  reference_id: uuid() });
 await addLedger({
   vehicle_id: VEHICLE_ID,
   type: 'driver_karta_payment',
   amount: -2500,
   date: '2026-06-14',
   reference_type: 'receipt_row',
-  reference_id: uuid(),
-});
+  reference_id: uuid() });
 
 const before = await DB.findByFields('vehicle_ledger', {}, { includeDeleted: true });
 const report = diagnoseVehicleLedgerDates(before, today);
@@ -121,8 +114,7 @@ console.log(JSON.stringify({
   future_dated_rows: report.future_dated_rows,
   rows_by_type: report.rows_by_type,
   rows_by_effect: report.rows_by_effect,
-  rows_by_reference_type: report.rows_by_reference_type,
-}, null, 2));
+  rows_by_reference_type: report.rows_by_reference_type }, null, 2));
 console.log('problematic active rows:', JSON.stringify(report.problematic_active_rows, null, 2));
 console.log('future rows:', JSON.stringify(report.future_rows, null, 2));
 

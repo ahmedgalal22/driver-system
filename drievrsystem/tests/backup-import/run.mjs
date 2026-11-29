@@ -10,15 +10,13 @@ import {
   restoreValidatedBackup,
   serializeBackupSnapshot,
   validateBackupSnapshot,
-  verifyRestoredBackup,
-} from './services/backupService.js';
+  verifyRestoredBackup } from './services/backupService.js';
 
 installIDB();
 const { DB } = await import('./database.js');
 await DB.init();
 const db = DB._db;
 const canonical = Object.keys(DB.STORES).sort();
-const USER = 'admin';
 let failures = 0;
 const ok = (condition, label) => {
   console.log(`${condition ? 'PASS' : 'FAIL'}  ${label}`);
@@ -67,7 +65,7 @@ function assertSameSnapshot(left, right, label) {
 db.createObjectStore('legacy_extra', { keyPath: 'id', autoIncrement: false });
 
 await write({
-  users: [{ id: 1, username: USER, password_hash: 'fixture', deleted_at: null }],
+  adminCredentials: [{ id: 'admin', password_hash: 'fixture', created_at: 1, updated_at: 1, deleted_at: null }],
   vehicles: [{ id: 10, plate: 'TEST-10', deleted_at: null }],
   vehicle_ledger: [{ id: 100, amount: 1250, type: 'deposit', deleted_at: null, is_reversed: false }],
   offices: [{ id: 20, name: 'Office Test', deleted_at: null }],
@@ -76,15 +74,13 @@ await write({
   drivers: [{ id: 30, name: 'Driver Test', deleted_at: null }],
   receipt_rows: [{ row_id: 'row-1', receipt_id: 'receipt-1', weight: 10, deficit: 200, weight2: 'raw stored value', weightTotal: 999, deleted_at: null }],
   mainCapitalTreasury: [{ id: 'capital-1', amount: 5000, deleted_at: null }],
-  legacy_extra: [{ id: 'extra-1', value: 'preserve me' }],
-});
+  legacy_extra: [{ id: 'extra-1', value: 'preserve me' }] });
 
 console.log('\n— export v2 contract —');
 const backup = await createBackupSnapshot(db, {
   canonicalStoreNames: canonical,
   exportedAt: '2026-01-01T00:00:00',
-  exportedBy: USER,
-});
+  exportedBy: 'admin' });
 ok(backup._meta.formatVersion === BACKUP_FORMAT_VERSION, 'export uses formatVersion 2');
 ok(JSON.stringify(backup._meta.storeNames) === JSON.stringify(activeStores()), 'export includes every active store, including extra store');
 ok(backup.stores.loadPrices.length === 0 && backup._meta.recordCounts.loadPrices === 0, 'explicit empty store is exported with zero count');
@@ -116,9 +112,9 @@ const missingFormat = clone(backup);
 delete missingFormat._meta.formatVersion;
 await expectReject(() => Promise.resolve(validateBackupSnapshot(db, missingFormat, { canonicalStoreNames: canonical })), /unsupported backup format version/, 'missing format version rejected');
 const missingCanonical = clone(backup);
-delete missingCanonical.stores.users;
-missingCanonical._meta.storeNames = missingCanonical._meta.storeNames.filter(name => name !== 'users');
-delete missingCanonical._meta.recordCounts.users;
+delete missingCanonical.stores.adminCredentials;
+missingCanonical._meta.storeNames = missingCanonical._meta.storeNames.filter(name => name !== 'adminCredentials');
+delete missingCanonical._meta.recordCounts.adminCredentials;
 await expectReject(() => Promise.resolve(validateBackupSnapshot(db, missingCanonical, { canonicalStoreNames: canonical })), /store set/, 'missing canonical store rejected');
 
 const missingExtra = clone(backup);
@@ -136,7 +132,7 @@ unknownStore._meta.recordCounts = Object.fromEntries(Object.entries(unknownStore
 await expectReject(() => Promise.resolve(validateBackupSnapshot(db, unknownStore, { canonicalStoreNames: canonical })), /store set/, 'unknown store rejected');
 
 const duplicateStoreName = clone(backup);
-duplicateStoreName._meta.storeNames = [...duplicateStoreName._meta.storeNames, 'users'].sort();
+duplicateStoreName._meta.storeNames = [...duplicateStoreName._meta.storeNames, 'adminCredentials'].sort();
 await expectReject(() => Promise.resolve(validateBackupSnapshot(db, duplicateStoreName, { canonicalStoreNames: canonical })), /duplicate/, 'duplicate metadata store name rejected');
 
 const legacyV1 = clone(backup);
@@ -148,7 +144,7 @@ nonArray.stores.vehicles = {};
 await expectReject(() => Promise.resolve(validateBackupSnapshot(db, nonArray, { canonicalStoreNames: canonical })), /must be an array/, 'non-array store payload rejected');
 
 const countMismatch = clone(backup);
-countMismatch._meta.recordCounts.users = 99;
+countMismatch._meta.recordCounts.adminCredentials = 99;
 await expectReject(() => Promise.resolve(validateBackupSnapshot(db, countMismatch, { canonicalStoreNames: canonical })), /count.*inconsistent/, 'record-count mismatch rejected');
 
 const invalidRecord = clone(backup);
@@ -165,99 +161,74 @@ duplicatePrimary._meta.recordCounts.receipts++;
 await expectReject(() => Promise.resolve(validateBackupSnapshot(db, duplicatePrimary, { canonicalStoreNames: canonical })), /duplicate primary key/, 'duplicate primary key rejected');
 
 console.log('\n— complete restore and rollback —');
-const beforeMutation = await createBackupSnapshot(db, { canonicalStoreNames: canonical, exportedBy: USER });
+const beforeMutation = await createBackupSnapshot(db, { canonicalStoreNames: canonical, exportedBy: 'admin' });
 await write({
-  users: [{ id: 1, username: USER, password_hash: 'changed', deleted_at: null }],
+  adminCredentials: [{ id: 'admin', password_hash: 'changed', created_at: 1, updated_at: 2, deleted_at: null }],
   vehicles: [{ id: 10, plate: 'CHANGED', deleted_at: null }],
   receipt_rows: [{ row_id: 'row-1', receipt_id: 'receipt-1', weight: 0, deficit: 0, weight2: 'changed', weightTotal: 0, deleted_at: null }],
-  legacy_extra: [{ id: 'extra-1', value: 'changed' }],
-});
+  legacy_extra: [{ id: 'extra-1', value: 'changed' }] });
 await restoreValidatedBackup(db, validateBackupSnapshot(db, clone(beforeMutation), { canonicalStoreNames: canonical }));
 await verifyRestoredBackup(db, validateBackupSnapshot(db, clone(beforeMutation), { canonicalStoreNames: canonical }));
-const afterRestore = await createBackupSnapshot(db, { canonicalStoreNames: canonical, exportedBy: USER });
+const afterRestore = await createBackupSnapshot(db, { canonicalStoreNames: canonical, exportedBy: 'admin' });
 assertSameSnapshot(beforeMutation.stores, afterRestore.stores, 'valid complete restore replaces every active store and preserves empty stores');
 ok(afterRestore.stores.receipt_rows[0].value.weight2 === 'raw stored value' && afterRestore.stores.receipt_rows[0].value.weightTotal === 999, 'receipt quantity and stored total survive backup and restore unchanged');
 
-// Non-admin accounts must be rejected before any database mutation — single-admin system.
-// Exactly one admin account must be present.
-await write({ users: [{ id: 1, username: USER, password_hash: 'changed-for-reject-test', deleted_at: null }],
+await write({ adminCredentials: [{ id: 'admin', password_hash: 'changed-for-reject-test', created_at: 1, updated_at: 2, deleted_at: null }],
   vehicles: [{ id: 10, plate: 'CHANGED-BEFORE-REJECT', deleted_at: null }] });
-const snapshotBeforeNonAdmin = await createBackupSnapshot(db, { canonicalStoreNames: canonical, exportedBy: USER });
-const emptyUsers = clone(beforeMutation);
-emptyUsers.stores.users = [];
-emptyUsers._meta.recordCounts.users = 0;
-await expectReject(() => Promise.resolve(validateBackupSnapshot(db, emptyUsers, { canonicalStoreNames: canonical })),
-  /exactly one admin/, 'empty users array is rejected before any database mutation');
-const afterEmptyReject = await createBackupSnapshot(db, { canonicalStoreNames: canonical, exportedBy: USER });
-assertSameSnapshot(snapshotBeforeNonAdmin.stores, afterEmptyReject.stores, 'rejected empty users backup does not change any store');
+const snapshotBeforeReject = await createBackupSnapshot(db, { canonicalStoreNames: canonical, exportedBy: 'admin' });
+const emptyAdmin = clone(beforeMutation);
+emptyAdmin.stores.adminCredentials = [];
+emptyAdmin._meta.recordCounts.adminCredentials = 0;
+await expectReject(() => Promise.resolve(validateBackupSnapshot(db, emptyAdmin, { canonicalStoreNames: canonical })),
+  /exactly one admin/, 'empty adminCredentials is rejected before any database mutation');
+const afterEmptyReject = await createBackupSnapshot(db, { canonicalStoreNames: canonical, exportedBy: 'admin' });
+assertSameSnapshot(snapshotBeforeReject.stores, afterEmptyReject.stores, 'rejected empty admin backup does not change any store');
 const twoAdmins = clone(beforeMutation);
-twoAdmins.stores.users.push({ key: 2, value: { id: 2, username: USER, password_hash: 'second-admin', deleted_at: null } });
-twoAdmins._meta.recordCounts.users += 1;
+twoAdmins.stores.adminCredentials.push({ key: 'admin2', value: { id: 'admin2', password_hash: 'second', created_at: 1, updated_at: 1, deleted_at: null } });
+twoAdmins._meta.recordCounts.adminCredentials += 1;
 await expectReject(() => Promise.resolve(validateBackupSnapshot(db, twoAdmins, { canonicalStoreNames: canonical })),
-  /exactly one admin/, 'two admin records with different primary keys are rejected before any database mutation');
-const afterTwoAdminReject = await createBackupSnapshot(db, { canonicalStoreNames: canonical, exportedBy: USER });
-assertSameSnapshot(snapshotBeforeNonAdmin.stores, afterTwoAdminReject.stores, 'rejected two-admin backup does not change any store');
-const nonAdminBackup = clone(beforeMutation);
-nonAdminBackup.stores.users.push({ key: 2, value: { id: 2, username: 'not-admin', password_hash: 'ignored', deleted_at: null } });
-nonAdminBackup._meta.recordCounts.users += 1;
-await expectReject(() => Promise.resolve(validateBackupSnapshot(db, nonAdminBackup, { canonicalStoreNames: canonical })),
-  /non-admin username/, 'non-admin account is rejected before any database mutation');
-const afterNonAdminReject = await createBackupSnapshot(db, { canonicalStoreNames: canonical, exportedBy: USER });
-assertSameSnapshot(snapshotBeforeNonAdmin.stores.users, afterNonAdminReject.stores.users, 'rejected non-admin backup does not change users store');
-assertSameSnapshot(snapshotBeforeNonAdmin.stores.vehicles, afterNonAdminReject.stores.vehicles, 'rejected non-admin backup does not change business stores');
-const nonAdminWithBadKey = clone(beforeMutation);
-nonAdminWithBadKey.stores.users.push({ value: { username: 'other-account', password_hash: 'ignored' } });
-nonAdminWithBadKey._meta.recordCounts.users += 1;
-await expectReject(() => Promise.resolve(validateBackupSnapshot(db, nonAdminWithBadKey, { canonicalStoreNames: canonical })),
-  /non-admin username|undetermined username/, 'non-admin account with malformed key is still rejected');
-const afterSecondReject = await createBackupSnapshot(db, { canonicalStoreNames: canonical, exportedBy: USER });
-assertSameSnapshot(afterNonAdminReject.stores, afterSecondReject.stores, 'second rejected validation still does not change any store');
-// Restore summary no longer exposes account count — single-admin system.
-const appSource = readFileSync('./app.js', 'utf8');
-ok(!appSource.includes('accountCount'), 'restore summary does not expose accountCount');
-ok(!appSource.includes('عدد الحسابات'), 'restore confirmation does not display account count');
-for (const unknown of [{ key: 4, value: { id: 4 } }, { key: 4, value: { id: 4, username: null } }, { key: 4, value: null }]) {
-  const ambiguous = clone(beforeMutation);
-  ambiguous.stores.users.push(unknown);
-  ambiguous._meta.recordCounts.users++;
-  await expectReject(() => Promise.resolve(validateBackupSnapshot(db, ambiguous, { canonicalStoreNames: canonical })),
-    /undetermined username/, 'unknown account identity rejects validation safely');
-}
+  /exactly one admin/, 'two admin credential records are rejected');
+const afterTwoAdminReject = await createBackupSnapshot(db, { canonicalStoreNames: canonical, exportedBy: 'admin' });
+assertSameSnapshot(snapshotBeforeReject.stores, afterTwoAdminReject.stores, 'rejected two-admin backup does not change any store');
+const invalidAdmin = clone(beforeMutation);
+invalidAdmin.stores.adminCredentials[0].value.password_hash = '';
+await expectReject(() => Promise.resolve(validateBackupSnapshot(db, invalidAdmin, { canonicalStoreNames: canonical })),
+  /admin credential is invalid/, 'invalid admin credential is rejected');
+const afterInvalidReject = await createBackupSnapshot(db, { canonicalStoreNames: canonical, exportedBy: 'admin' });
+assertSameSnapshot(snapshotBeforeReject.stores, afterInvalidReject.stores, 'rejected invalid admin backup does not change any store');
 const malformedAdmin = clone(beforeMutation);
-delete malformedAdmin.stores.users[0].value.id;
+delete malformedAdmin.stores.adminCredentials[0].value.id;
 await expectReject(() => Promise.resolve(validateBackupSnapshot(db, malformedAdmin, { canonicalStoreNames: canonical })),
-  /key-path/, 'malformed admin account remains subject to validation');
+  /key-path/, 'malformed admin credential remains subject to validation');
 const malformedBusiness = clone(beforeMutation);
 delete malformedBusiness.stores.receipts[0].value.id;
 await expectReject(() => Promise.resolve(validateBackupSnapshot(db, malformedBusiness, { canonicalStoreNames: canonical })),
   /key-path/, 'malformed business data is rejected because of key-path error');
-const afterRejectedValidation = await createBackupSnapshot(db, { canonicalStoreNames: canonical, exportedBy: USER });
-assertSameSnapshot(afterSecondReject.stores, afterRejectedValidation.stores, 'rejected validation does not change any store');
-await write({ users: [{ id: 1, username: USER, password_hash: beforeMutation.stores.users[0].value.password_hash, deleted_at: null }],
+const afterRejectedValidation = await createBackupSnapshot(db, { canonicalStoreNames: canonical, exportedBy: 'admin' });
+assertSameSnapshot(afterInvalidReject.stores, afterRejectedValidation.stores, 'rejected validation does not change any store');
+await write({ adminCredentials: [{ id: 'admin', password_hash: beforeMutation.stores.adminCredentials[0].value.password_hash, created_at: 1, updated_at: 1, deleted_at: null }],
   vehicles: [{ id: 10, plate: beforeMutation.stores.vehicles[0].value.plate, deleted_at: null }] });
 
-const beforeFailure = await createBackupSnapshot(db, { canonicalStoreNames: canonical, exportedBy: USER });
+const beforeFailure = await createBackupSnapshot(db, { canonicalStoreNames: canonical, exportedBy: 'admin' });
 const writeFailure = clone(beforeFailure);
 writeFailure.stores.offices.push({
   key: 999,
-  value: { id: 999, name: 'Office Test', deleted_at: null },
-});
+  value: { id: 999, name: 'Office Test', deleted_at: null } });
 writeFailure._meta.recordCounts.offices++;
 const validatedFailure = validateBackupSnapshot(db, writeFailure, { canonicalStoreNames: canonical });
 await expectReject(() => restoreValidatedBackup(db, validatedFailure), /restore.*store|transaction/, 'injected unique-index failure rejects restore after clear scheduling');
-const afterFailure = await createBackupSnapshot(db, { canonicalStoreNames: canonical, exportedBy: USER });
+const afterFailure = await createBackupSnapshot(db, { canonicalStoreNames: canonical, exportedBy: 'admin' });
 assertSameSnapshot(beforeFailure.stores, afterFailure.stores, 'failed restore abort rolls back clears and preserves original database');
 
 let verificationPhaseError = null;
 try {
   await restoreAndVerifyBackup(db, validateBackupSnapshot(db, clone(beforeMutation), { canonicalStoreNames: canonical }), {
-    verify: async () => { throw new Error('forced post-commit verification mismatch'); },
-  });
+    verify: async () => { throw new Error('forced post-commit verification mismatch'); } });
 } catch (err) {
   verificationPhaseError = err;
 }
 ok(verificationPhaseError instanceof BackupRestoreError && verificationPhaseError.phase === 'verification', 'post-restore verification failure is classified separately from transaction failure');
-const afterVerificationFailure = await createBackupSnapshot(db, { canonicalStoreNames: canonical, exportedBy: USER });
+const afterVerificationFailure = await createBackupSnapshot(db, { canonicalStoreNames: canonical, exportedBy: 'admin' });
 assertSameSnapshot(beforeMutation.stores, afterVerificationFailure.stores, 'verification-phase failure occurs after a committed restore and never claims rollback');
 
 const guard = createExclusiveOperationGuard();

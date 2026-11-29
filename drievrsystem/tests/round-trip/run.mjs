@@ -101,8 +101,7 @@ const allReceiptsScope = new Function(
 
 const {
   COL_DEFS, _normalize, _persistedRowToUiShape, _buildServicePayload,
-  getSnapshotCellRawValue,
-} = receiptsScope;
+  getSnapshotCellRawValue } = receiptsScope;
 const { _persistedRowToPageRow } = allReceiptsScope;
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -153,13 +152,13 @@ ok(!/keyPath:\s*'receipt_number'/.test(DATABASE_SRC) && !/name:\s*'by_number'/.t
   'REMOVED-CONTRACT (schema): receipts.by_number unique index dropped');
 ok(!/name:\s*'counters'/.test(DATABASE_SRC),
   'REMOVED-CONTRACT (schema): entire counters store dropped — no receipt counter exists');
-ok(DATABASE_SRC.includes('const DB_VERSION = 17;'),
-  'schema bumped to v17 for the approved data-preserving v16 lifecycle release');
+ok(DATABASE_SRC.includes('const DB_VERSION = 1;'),
+  'clean single-operator schema at version 1');
 ok(/name\s*:\s*'mainCapitalTreasury'/.test(DATABASE_SRC)
-   && /name\s*:\s*'by_username'/.test(DATABASE_SRC)
+   && !/name\s*:\s*'by_username'/.test(DATABASE_SRC)
    && /name\s*:\s*'by_type'/.test(DATABASE_SRC)
    && /name\s*:\s*'by_deleted'/.test(DATABASE_SRC),
-  'APPROVED-CONTRACT (Dashboard Capital Treasury): mainCapitalTreasury store and its historical indexes exist');
+  'APPROVED-CONTRACT (Dashboard Capital Treasury): mainCapitalTreasury store without username index');
 ok(!/name:\s*'treasury'/.test(DATABASE_SRC),
   'EXCLUSION-CONTRACT: the removed standalone treasury store remains absent');
 ok(!/by_entry_type|by_account_type|entry_type|account_type/.test(DATABASE_SRC),
@@ -281,12 +280,10 @@ ok(hamzaRows.length === 1,
 
 const rowA_net = calculateRowNet({
   weight: 50, weight2: 10, deficit: 2, noloon: 20, ohda: 150,
-  officeAmount: 75, discount: 25, add: 40, sarf: 30,
-}); // (50 - 2/1000)*20 - (150+75+25) + 40 - 30 = 759.96
+  officeAmount: 75, discount: 25, add: 40, sarf: 30 }); // (50 - 2/1000)*20 - (150+75+25) + 40 - 30 = 759.96
 const rowB_net = calculateRowNet({
   weight: 30, weight2: 0, deficit: 0, noloon: 10, ohda: 50,
-  officeAmount: 0, discount: 0, add: 0, sarf: 0,
-}); // 30*10 - 50 = 250
+  officeAmount: 0, discount: 0, add: 0, sarf: 0 }); // 30*10 - 50 = 250
 
 const FORM_PAYLOAD = {
   id: undefined,
@@ -316,8 +313,7 @@ const FORM_PAYLOAD = {
       weight: 30, weight2: 0, deficit: 0, weightTotal: 30,
       noloon: 10, ohda: 50, officeAmount: 0, discount: 0, sarf: 0, add: 0,
       net: rowB_net },
-  ],
-};
+  ] };
 console.log(`entered rows: data A net=${rowA_net}, separator, data B net=${rowB_net}; total=${rowA_net + rowB_net}`);
 
 // ════════════════════════════════════════════════════════════════════════════
@@ -350,8 +346,8 @@ console.log(`B row0 net=${servicePayload.rows[0].net}, row2 net=${servicePayload
 // vehicle — both master records must exist (registered-vehicle contract,
 // identical seeding to the write-path harness).
 await DB.init();
-await DB.add('offices', { id: crypto.randomUUID(), username: U, name: 'شركة الأمل', phone: null });
-await DB.add('vehicles', { id: 'veh-1', username: U, plate: 'أ ب ج 1234', owner_id: 'owner-1', owner_name: 'مالك الاختبار' });
+await DB.add('offices', { id: crypto.randomUUID(), name: 'شركة الأمل', phone: null });
+await DB.add('vehicles', { id: 'veh-1', plate: 'أ ب ج 1234', owner_id: 'owner-1', owner_name: 'مالك الاختبار' });
 console.log('\n══ STAGE C — persisted IndexedDB records (REAL FinancialService) ══');
 const createRes = await FinancialService.createReceipt( servicePayload);
 const rid = createRes.receipt.id;
@@ -411,8 +407,7 @@ const creationByRow = await Promise.all(persistedRows.map(async (r) => {
     vehicle: es.filter(e => e.reference_type === 'receipt_row_vehicle_balance' && e.effect === 'receipt_row_vehicle_balance'),
     company: es.filter(e => e.reference_type === 'receipt_row_company_charge' && e.effect === 'receipt_row_company_charge'),
     total: es.length,
-    row: r,
-  };
+    row: r };
 }));
 ok(creationByRow.every(({ vehicle, row }) => vehicle.length === 1 && vehicle[0].type === 'deposit'
     && vehicle[0].amount === row.net && vehicle[0].vehicle_id === 'veh-1'),
@@ -509,8 +504,7 @@ const editFields = {
   'receipt-ohda': Money.fmt(uiA.ohda),
   'receipt-office-amount': uiA.officeAmount, 'receipt-discount': uiA.discount,
   'receipt-sarf': Money.fmt(uiA.sarf), 'receipt-add': uiA.add,
-  'receipt-net': Money.fmt(calculateRowNet(uiA)),
-};
+  'receipt-net': Money.fmt(calculateRowNet(uiA)) };
 for (const [k, v] of Object.entries(editFields)) console.log(`   ${k.padEnd(22)} = ${J(v)}`);
 ok(editFields['receipt-car'] === 'أ ب ج 1234' && editFields['receipt-office'] === 'شركة الأمل'
    && editFields['receipt-loading'] === 'طنطا' && editFields['receipt-taktik'] === 'القاهرة',
@@ -552,8 +546,7 @@ const recomputedA = calculateRowNet({
   officeAmount: parseFloat(editFields['receipt-office-amount']) || 0,
   discount: parseFloat(editFields['receipt-discount']) || 0,
   add: parseFloat(editFields['receipt-add']) || 0,
-  sarf: parseFloat(editFields['receipt-sarf']) || 0,
-});
+  sarf: parseFloat(editFields['receipt-sarf']) || 0 });
 console.log(`   row A: persisted net=759.96  →  recomputed after reconstruction=${recomputedA}`);
 ok(recomputedA === 759.96 && recomputedA === Money.toDecimal(pA.net),
    `Edit re-save recompute = ${recomputedA} == persisted net (${Money.toDecimal(pA.net)}) — NO corruption; unchanged calculator + reconstructed inputs`);
