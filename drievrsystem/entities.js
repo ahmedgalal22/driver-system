@@ -1601,9 +1601,6 @@ function _renderVehicleMonthlyReportContent(vehicle) {
       <div class="vehicle-monthly-report__card vehicle-monthly-report__card--closing"><span>الرصيد الختامي</span><strong class="${_balanceClass(Money.toDecimal(report.closingBalanceCents))}">${_monthlyReportCents(report.closingBalanceCents)}</strong></div>
       <div class="vehicle-monthly-report__card"><span>عدد الحركات</span><strong>${Number(report.movementCount || 0)}</strong></div>
     </section>
-    <div class="vehicle-monthly-report__equation" aria-label="معادلة الرصيد الشهري">
-      <span>الرصيد الافتتاحي</span><b>+</b><span>إجمالي الداخل</span><b>−</b><span>إجمالي الخارج</span><b>=</b><span>الرصيد الختامي</span>
-    </div>
   `;
 
   const integrityWarning = integrity.hasInvalidDates ? `
