@@ -276,7 +276,7 @@ export function validateBackupSnapshot(db, backup, { canonicalStoreNames } = {})
     throw _error('backup must contain exactly one admin credential record.');
   }
   const adminRecord = adminEntries[0].value;
-  if (!adminRecord || adminRecord.id !== 'admin' || typeof adminRecord.password_hash !== 'string' || !adminRecord.password_hash.trim()) {
+  if (!adminRecord || adminRecord.id !== 'admin' || typeof adminRecord.password_hash !== 'string' || !adminRecord.password_hash.trim() || adminRecord.deleted_at !== null) {
     throw _error('backup admin credential is invalid.');
   }
 

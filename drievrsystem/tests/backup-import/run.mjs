@@ -203,6 +203,12 @@ const malformedBusiness = clone(beforeMutation);
 delete malformedBusiness.stores.receipts[0].value.id;
 await expectReject(() => Promise.resolve(validateBackupSnapshot(db, malformedBusiness, { canonicalStoreNames: canonical })),
   /key-path/, 'malformed business data is rejected because of key-path error');
+const softDeletedAdmin = clone(beforeMutation);
+softDeletedAdmin.stores.adminCredentials[0].value.deleted_at = '2026-01-02T00:00:00.000Z';
+await expectReject(() => Promise.resolve(validateBackupSnapshot(db, softDeletedAdmin, { canonicalStoreNames: canonical })),
+  /admin credential is invalid/, 'soft-deleted admin credential is rejected before any database mutation');
+const afterSoftDeletedReject = await createBackupSnapshot(db, { canonicalStoreNames: canonical });
+assertSameSnapshot(snapshotBeforeReject.stores, afterSoftDeletedReject.stores, 'rejected soft-deleted admin backup does not change any store');
 const afterRejectedValidation = await createBackupSnapshot(db, { canonicalStoreNames: canonical });
 assertSameSnapshot(afterInvalidReject.stores, afterRejectedValidation.stores, 'rejected validation does not change any store');
 await write({ adminCredentials: [{ id: 'admin', password_hash: beforeMutation.stores.adminCredentials[0].value.password_hash, created_at: 1, updated_at: 1, deleted_at: null }],
