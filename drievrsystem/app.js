@@ -12,7 +12,6 @@ import { initHomePage } from './home.js';
 import { initSidebarLayout } from './sidebarLayout.js';
 import { initDashboardPage } from './dashboard.js';
 import { initLoadPricesPage, loadLoadPrices } from './loadPrices.js';
-import './entities.js';
 import { DateUtils } from './dateUtils.js';
 import {
   createBackupSnapshot,

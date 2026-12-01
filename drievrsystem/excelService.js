@@ -7,9 +7,6 @@
  *   ExcelService.exportReceiptRows(rows, filename?)      → void (triggers download)
  *   ExcelService.importReceiptRows(file)                 → Promise<RowData[]>
  *
- *   ExcelService.exportVehicleOwners(owners, filename?)  → void (triggers download)
- *   ExcelService.importVehicleOwners(file)               → Promise<{ name }[]>
- *
  *   ExcelService.exportEntitiesExcel({ owners }, filename?)
  *                                                        → void (triggers download)
  *   ExcelService.importEntitiesExcel(file)
@@ -187,7 +184,7 @@ function excelSerialToDateStr(serial) {
   return `${y}-${m}-${d}`;
 }
 
-export function parseImportedDate(value) {
+function parseImportedDate(value) {
   const str = String(value ?? '').trim();
   if (!str) {
     throw new Error('التاريخ فارغ أو غير موجود في الصف.');
@@ -437,93 +434,7 @@ async function importReceiptRows(file) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// SECTION 3: أصحاب المركبات (Vehicle Owners)
-// ─────────────────────────────────────────────────────────────────────────────
-
-/**
- * exportVehicleOwners(owners, filename?)
- *
- * Exports only the names of vehicle owners to Excel.
- * Per spec: names only — no balance, no karta count, no actions.
- *
- * @param {{ name: string }[]} owners
- * @param {string} [filename]
- */
-function exportVehicleOwners(owners, filename) {
-  const XL = _xlsx();
-
-  if (!Array.isArray(owners) || owners.length === 0) {
-    throw new Error('لا توجد أسماء للتصدير.');
-  }
-
-  const sheetData = owners
-    .filter(o => o && _str(o.name))
-    .map(o => ({ 'اسم رقم المركبة': _str(o.name) }));
-
-  if (sheetData.length === 0) {
-    throw new Error('لا توجد أسماء صالحة للتصدير.');
-  }
-
-  const ws = XL.utils.json_to_sheet(sheetData, { header: ['اسم رقم المركبة'] });
-  const wb = XL.utils.book_new();
-  XL.utils.book_append_sheet(wb, ws, 'أصحاب المركبات');
-
-  _downloadWorkbook(wb, filename || `اصحاب_المركبات_${_todayLabel()}.xlsx`);
-}
-
-/**
- * importVehicleOwners(file)
- *
- * Parses an Excel file and returns an array of { name } objects.
- * - Skips empty rows automatically.
- * - Deduplicates names within the file.
- * - Does NOT save to DB. The caller handles DB writes.
- *
- * @param {File} file
- * @returns {Promise<{ name: string }[]>}
- */
-async function importVehicleOwners(file) {
-  _assertExcelFile(file);
-
-  const buffer = await _readFileBuffer(file);
-  const { headers, rows } = _parseBuffer(buffer);
-
-  if (rows.length === 0) {
-    throw new Error('الملف لا يحتوي على بيانات.');
-  }
-
-  // The column name must match exactly. No fallback — a wrong column could
-  // silently import garbage data into the DB.
-  const NAME_HEADER = 'اسم رقم المركبة';
-  if (!headers.includes(NAME_HEADER)) {
-    throw new Error(
-      `الملف لا يحتوي على العمود المطلوب: "${NAME_HEADER}".\n` +
-      `تأكد من استخدام ملف مُصدَّر من النظام أو ملف يحتوي على نفس اسم العمود.`
-    );
-  }
-  const nameKey = NAME_HEADER;
-
-  const seen = new Set();
-  const result = [];
-
-  for (const r of rows) {
-    const name = _str(r[nameKey]);
-    if (!name) continue;                 // skip empty
-    const lower = name.toLowerCase();
-    if (seen.has(lower)) continue;       // deduplicate within file
-    seen.add(lower);
-    result.push({ name });
-  }
-
-  if (result.length === 0) {
-    throw new Error('الملف لا يحتوي على أسماء صالحة بعد التصفية.');
-  }
-
-  return result;
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// SECTION 3.5: إدارة المركبات
+// SECTION 3: إدارة المركبات
 // ─────────────────────────────────────────────────────────────────────────────
 
 const _ENTITIES_HEADERS = Object.freeze([
@@ -791,10 +702,6 @@ const ExcelService = Object.freeze({
   // Receipt rows (single form)
   exportReceiptRows,
   importReceiptRows,
-
-  // Vehicle owners (legacy — names-only, single column)
-  exportVehicleOwners,
-  importVehicleOwners,
 
   // Vehicles page export/import
   exportEntitiesExcel,

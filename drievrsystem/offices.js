@@ -267,8 +267,6 @@ async function deleteHamolaRow(office_id, row_id) {
   return updated;
 }
 
-// _calcWeight replaced by financialCalculator import.
-// Alias kept for minimal call-site diff:
 const _calcWeight = calculateWeightTotal;
 
 
