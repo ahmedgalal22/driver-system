@@ -293,19 +293,6 @@ const DB = (() => {
     }
   }
 
-  function _debug_enabled() {
-    return typeof window !== 'undefined' && window.__DB_DEBUG__ === true;
-  }
-
-  function _debug_log(message, data) {
-    if (!_debug_enabled()) return;
-    if (data !== undefined) {
-      console.info(`[DB:debug] ${message}`, data);
-      return;
-    }
-    console.info(`[DB:debug] ${message}`);
-  }
-
   function _assertNoPredicate(input) {
     if (typeof input === 'function') {
       throw new Error('[DB] predicate queries are not allowed');

@@ -2839,7 +2839,6 @@ async function saveReceipt() {
     // Drivers stay id-keyed per row; unknown names were already quick-created
     // (with user consent, duplicate-safe) during collection above.
 
-    if (typeof updateDashboardStats === 'function') updateDashboardStats();
     window.dispatchEvent(new CustomEvent('receipts:changed'));
     alert('✅ تم حفظ النموذج بنجاح');
     clearReceiptSilent();

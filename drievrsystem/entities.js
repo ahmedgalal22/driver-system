@@ -4,7 +4,6 @@
  */
 
 import { FinancialService } from './financial.js';
-import { AuthModule } from './auth.js';
 import { Money } from './money.js';
 import { printHTML } from './printEngine.js';
 import { ExcelService } from './excelService.js';
@@ -354,9 +353,7 @@ function _renderShell() {
   }
 }
 
-let _addModalKind = 'owner';
 let _editingAccountId = null;
-let _editingAccountKind = null;
 
 
 function _openEditModal(id, kind, currentNumber) {
@@ -367,9 +364,7 @@ function _openEditModal(id, kind, currentNumber) {
     modal?.classList.add('hidden');
   }
 
-  _addModalKind = kind;
   _editingAccountId = id;
-  _editingAccountKind = kind;
 
   const header = document.getElementById('addModalHeader');
   if (header) {
@@ -387,9 +382,7 @@ function _openEditModal(id, kind, currentNumber) {
 }
 
 function _openAddModal(title, kind) {
-  _addModalKind = kind;
   _editingAccountId = null;
-  _editingAccountKind = null;
   let modal = document.getElementById('ownerAddModal');
   if (!modal) {
     const div = document.createElement('div');
@@ -449,7 +442,6 @@ async function _saveFromAddModal() {
       window.dispatchEvent(new CustomEvent('owners:changed'));
     } catch (err) { if (msg) { msg.textContent = err.message; msg.classList.add('is-visible'); } return; }
     _editingAccountId = null;
-    _editingAccountKind = null;
     document.getElementById('ownerAddModal')?.classList.add('hidden');
     await loadOwners();
     return;
@@ -1524,13 +1516,6 @@ function _monthlyReportTypeLabel(type) {
   return type === 'deposit' ? 'إيداع' : type === 'withdraw' ? 'سحب' : '—';
 }
 
-function _monthlyReportReference(movement) {
-  const type = String(movement?.referenceType || '').trim();
-  const id = String(movement?.referenceId || '').trim();
-  if (!type && !id) return '—';
-  return `${type || '—'} / ${id || '—'}`;
-}
-
 function _monthlyReportMaintenanceDetails(movement) {
   const type = String(movement?.maintenanceType || '').trim();
   if (!type) return '—';
@@ -2285,13 +2270,8 @@ function _ensureVehicleModal() {
   document.body.appendChild(div.firstElementChild);
 }
 
-let _vehicleEditId = null;
-let _vehicleOwnerId = null;
-
 function _openVehicleModal(title, plate, ownerId, editId) {
   _ensureVehicleModal();
-  _vehicleOwnerId = ownerId || null;
-  _vehicleEditId = editId || null;
   const modal = document.getElementById('vehicleModal');
   const titleEl = document.getElementById('vehicleModalTitle');
   const plateEl = document.getElementById('vehicleModalPlate');
@@ -2981,6 +2961,7 @@ window.addEventListener('receipt-financial:changed', (event) => {
 });
 
 window.showOwnerDetails = showOwnerDetails;
+window.showDriverDetails = showDriverDetails;
 
 export {
   VehiclesModule,

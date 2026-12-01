@@ -356,9 +356,7 @@ function _injectIsolatedStyles() {
     }
 
     /* Gradient colors for summary cards */
-    .dashboard-stat-indigo  { background: linear-gradient(135deg, #4f46e5, #7c3aed) !important; }
     .dashboard-stat-teal    { background: linear-gradient(135deg, #0d9488, #115e59) !important; }
-    .dashboard-stat-emerald { background: linear-gradient(135deg, #10b981, #047857) !important; }
 
     /* Capital treasury independent section container */
     .dashboard-capital-box {

@@ -61,9 +61,6 @@ export const ClientRepository = {
   async saveDriver(payload) {
     return DBProvider.save('drivers', payload);
   },
-  async addDriver(payload) {
-    return DBProvider.save('drivers', payload);
-  },
   /**
    * Duplicate-safe driver creation (quick-add flows, e.g. the receipt-row
    * driver autocomplete). Lookup ignores leading/trailing whitespace, multiple

@@ -174,8 +174,8 @@ async function boot() {
     } else if (lastPage === 'ownerDetailsPage' && ctx?.ownerId && typeof window.showOwnerDetails === 'function') {
       await window.showOwnerDetails(ctx.ownerId, ctx.ownerType || 'owner');
       restored = true;
-    } else if (lastPage === 'driverDetailsPage' && ctx?.driverId && typeof showDriverDetails === 'function') {
-      await showDriverDetails(ctx.driverId);
+    } else if (lastPage === 'driverDetailsPage' && ctx?.driverId && typeof window.showDriverDetails === 'function') {
+      await window.showDriverDetails(ctx.driverId);
       restored = true;
     }
 

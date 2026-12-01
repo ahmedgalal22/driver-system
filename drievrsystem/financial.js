@@ -78,15 +78,6 @@ function _uuid() {
   });
 }
 
-// ─── INTERNAL HELPERS ──────────────────────────────────────────────────────────
-
-function _storesForOps(ops, extra = []) {
-  return [...new Set([
-    ...extra,
-    ...(Array.isArray(ops) ? ops.map((op) => op.store).filter(Boolean) : []),
-  ])];
-}
-
 // ─── RECEIPT VALIDATION HELPERS ────────────────────────────────────────────────
 
 function _validateReceiptHeader(data) {

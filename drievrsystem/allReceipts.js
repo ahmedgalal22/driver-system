@@ -16,7 +16,6 @@ import { ReceiptReadRepository } from './services/receiptReadRepository.js';
 import { DateUtils } from './dateUtils.js';
 
 const PAGE_ID = 'allReceiptsPage';
-const DATE_FMT = new Intl.DateTimeFormat('ar-EG', { dateStyle: 'full' });
 const SHORT_DATE_FMT = new Intl.DateTimeFormat('ar-EG', { dateStyle: 'medium' });
 const TIME_FMT = new Intl.DateTimeFormat('ar-EG', { timeStyle: 'short' });
 
