@@ -3,6 +3,7 @@ import { dbAdd, dbGetAll, dbGetById, dbUpdate, dbDelete } from '../db.js';
 import { authRequired } from '../middleware/auth.js';
 import { csrfRequired } from '../middleware/csrf.js';
 import { originRequired } from '../middleware/origin.js';
+import { sanitizeError } from '../utils/errors.js';
 
 const router = express.Router();
 router.use(authRequired);
@@ -22,15 +23,13 @@ router.post('/', originRequired, csrfRequired, (req,res)=>{
   const {name, phone} = req.body || {};
   const n=typeof name==='string'? name.trim() : '';
   if(!n) return res.status(400).json({code:'validation', message:'name is required'});
-  // duplicate-safe via normalized check (optional)
   try{
     const payload={id: crypto.randomUUID(), name:n, phone: phone ? String(phone).trim() || null : null};
     const saved=dbAdd('drivers', payload);
     res.status(201).json(saved);
-  }catch(e){ res.status(400).json({code:'create', message:e.message}); }
+  }catch(e){ res.status(400).json({code:'create', message: sanitizeError(e)}); }
 });
 
-// create unique helper endpoint (used by receipt flow)
 router.post('/unique', originRequired, csrfRequired, (req,res)=>{
   const {name} = req.body || {};
   const trimmed = typeof name==='string'? name.trim() : '';
@@ -38,7 +37,6 @@ router.post('/unique', originRequired, csrfRequired, (req,res)=>{
   const list=dbGetAll('drivers');
   const existing=list.find(d=> String(d.name||'').trim()===trimmed);
   if(existing) return res.json(existing);
-  // normalize check omitted for brevity — spec says visual duplicates not created twice via normalizeDriverName, but server keeps simple
   const payload={id: crypto.randomUUID(), name:trimmed, phone:null};
   const saved=dbAdd('drivers', payload);
   res.status(201).json(saved);
@@ -51,14 +49,14 @@ router.put('/:id', originRequired, csrfRequired, (req,res)=>{
   try{
     const id=String(req.params.id).trim();
     res.json(dbUpdate('drivers', id, patch));
-  }catch(e){ res.status(404).json({code:'not_found', message:e.message}); }
+  }catch(e){ res.status(404).json({code:'not_found', message: sanitizeError(e)}); }
 });
 
 router.delete('/:id', originRequired, csrfRequired, (req,res)=>{
   try{
     const id=String(req.params.id).trim();
     res.json({deleted:true, id: dbDelete('drivers', id).id});
-  }catch(e){ res.status(404).json({code:'not_found', message:e.message}); }
+  }catch(e){ res.status(404).json({code:'not_found', message: sanitizeError(e)}); }
 });
 
 export default router;

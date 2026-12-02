@@ -3,6 +3,8 @@ import { dbAdd, dbGetAll, dbGetById, dbUpdate, dbDelete, getDB } from '../db.js'
 import { authRequired } from '../middleware/auth.js';
 import { csrfRequired } from '../middleware/csrf.js';
 import { originRequired } from '../middleware/origin.js';
+import { quoteId, quoteTable } from '../utils/sql.js';
+import { sanitizeError } from '../utils/errors.js';
 
 const router = express.Router();
 router.use(authRequired);
@@ -21,22 +23,20 @@ router.get('/:id', (req,res)=>{
   res.json(v);
 });
 
-// POST /api/vehicles  {plate, owner_id, owner_name?, notes?}
 router.post('/', originRequired, csrfRequired, (req,res)=>{
   const {plate, owner_id, owner_name, notes} = req.body || {};
   const p = typeof plate==='string'? plate.trim() : '';
   const oid = typeof owner_id==='string'? owner_id.trim() : '';
   if(!p) return res.status(400).json({code:'validation', message:'plate is required'});
   if(!oid) return res.status(400).json({code:'validation', message:'owner_id is required'});
-  // verify owner exists
   const db=getDB();
-  const owner = db.prepare(`SELECT * FROM vehicleOwners WHERE id=? AND deleted_at IS NULL`).get(oid);
+  const owner = db.prepare(`SELECT * FROM ${quoteTable('vehicleOwners')} WHERE ${quoteId('id')}=? AND ${quoteId('deleted_at')} IS NULL`).get(oid);
   if(!owner) return res.status(404).json({code:'not_found', message:'owner not found'});
   try{
     const payload={id: crypto.randomUUID(), plate:p, owner_id: String(oid), owner_name: owner_name || owner.name || null, notes: notes || null};
     const saved=dbAdd('vehicles', payload);
     res.status(201).json(saved);
-  }catch(e){ res.status(400).json({code:'create', message:e.message}); }
+  }catch(e){ res.status(400).json({code:'create', message: sanitizeError(e)}); }
 });
 
 router.put('/:id', originRequired, csrfRequired, (req,res)=>{
@@ -48,14 +48,14 @@ router.put('/:id', originRequired, csrfRequired, (req,res)=>{
   try{
     const updated=dbUpdate('vehicles', req.params.id, patch);
     res.json(updated);
-  }catch(e){ res.status(400).json({code:'update', message:e.message}); }
+  }catch(e){ res.status(400).json({code:'update', message: sanitizeError(e)}); }
 });
 
 router.delete('/:id', originRequired, csrfRequired, (req,res)=>{
   try{
     const d=dbDelete('vehicles', req.params.id);
     res.json({deleted:true, id:d.id});
-  }catch(e){ res.status(404).json({code:'not_found', message:e.message}); }
+  }catch(e){ res.status(404).json({code:'not_found', message: sanitizeError(e)}); }
 });
 
 export default router;

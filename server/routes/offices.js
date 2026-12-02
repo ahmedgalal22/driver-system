@@ -3,21 +3,20 @@ import { getDB, dbAdd, dbGetAll, dbGetById, dbUpdate, dbDelete } from '../db.js'
 import { authRequired } from '../middleware/auth.js';
 import { csrfRequired } from '../middleware/csrf.js';
 import { originRequired } from '../middleware/origin.js';
+import { quoteId, quoteTable } from '../utils/sql.js';
+import { sanitizeError } from '../utils/errors.js';
 
 const router = express.Router();
 router.use(authRequired);
 
-// GET /api/offices
 router.get('/', (req,res)=>{
   const offices = dbGetAll('offices');
   res.json(offices);
 });
 
-// POST /api/offices  {rows:[{name,phone}]}
 router.post('/', originRequired, csrfRequired, (req,res)=>{
   const rows = req.body?.rows;
   if(!Array.isArray(rows) || rows.length===0) return res.status(400).json({code:'validation', message:'rows must be non-empty array'});
-  const db = getDB();
   const existing = dbGetAll('offices');
   const existingNames = new Set(existing.map(o=> String(o.name||'').trim().toLowerCase()));
   const seen=new Set();
@@ -51,42 +50,38 @@ router.put('/:id', originRequired, csrfRequired, (req,res)=>{
   }
   if(phone!==undefined) patch.phone = phone==null ? null : String(phone).trim() || null;
   try{
-    // Check duplicate inside transaction-like
     if(patch.name){
       const all=dbGetAll('offices');
       const dup=all.some(o=> String(o.id)!==String(req.params.id) && String(o.name||'').trim().toLowerCase()===patch.name.toLowerCase());
       if(dup) return res.status(409).json({code:'duplicate', message:`duplicate office name: ${patch.name}`});
     }
-    // Rename propagation to receipt_rows.office snapshot text (case-insensitive)
     const db=getDB();
     const office = dbGetById('offices', req.params.id);
     if(!office) return res.status(404).json({code:'not_found'});
     if(patch.name && patch.name!==office.name){
       const oldLower=String(office.name||'').trim().toLowerCase();
       const newName=patch.name;
-      // Get all receipts ids to filter
-      const receipts = db.prepare(`SELECT id FROM receipts WHERE deleted_at IS NULL`).all().map(r=> String(r.id));
+      const receipts = db.prepare(`SELECT ${quoteId('id')} FROM ${quoteTable('receipts')} WHERE ${quoteId('deleted_at')} IS NULL`).all().map(r=> String(r.id));
       const receiptIds = new Set(receipts);
-      const rows = db.prepare(`SELECT * FROM receipt_rows WHERE deleted_at IS NULL`).all();
+      const rows = db.prepare(`SELECT * FROM ${quoteTable('receipt_rows')} WHERE ${quoteId('deleted_at')} IS NULL`).all();
       for(const r of rows){
         if(receiptIds.has(String(r.receipt_id)) && String(r.office||'').trim().toLowerCase()===oldLower){
-          db.prepare(`UPDATE receipt_rows SET office=?, updated_at=? WHERE row_id=?`).run(newName, Date.now(), r.row_id);
+          db.prepare(`UPDATE ${quoteTable('receipt_rows')} SET ${quoteId('office')}=?, ${quoteId('updated_at')}=? WHERE ${quoteId('row_id')}=?`).run(newName, Date.now(), r.row_id);
         }
       }
     }
     const updated=dbUpdate('offices', req.params.id, patch);
     res.json(updated);
-  }catch(e){ res.status(400).json({code:'update', message:e.message}); }
+  }catch(e){ res.status(400).json({code:'update', message: sanitizeError(e)}); }
 });
 
 router.delete('/:id', originRequired, csrfRequired, (req,res)=>{
   try{
     const deleted=dbDelete('offices', req.params.id);
     res.json({deleted:true, id:deleted.id});
-  }catch(e){ res.status(404).json({code:'not_found', message:e.message}); }
+  }catch(e){ res.status(404).json({code:'not_found', message: sanitizeError(e)}); }
 });
 
-// Hamola
 router.post('/:id/hamola', originRequired, csrfRequired, (req,res)=>{
   const office=dbGetById('offices', req.params.id);
   if(!office) return res.status(404).json({code:'not_found'});

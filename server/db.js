@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { DB_PATH, DATA_DIR } from './config.js';
 import { normalizeRecordForStore } from './utils/normalize.js';
+import { quoteId, quoteTable, quoteColumn, validateColumn } from './utils/sql.js';
 
 let db = null;
 
@@ -264,6 +265,7 @@ export function normalizeForStore(store, payload){
 // Generic CRUD with driver normalization + timestamps
 export function dbAdd(store, payload){
   const dbc = getDB();
+  quoteTable(store);
   let rec = normalizeForStore(store, payload);
   const now = Date.now();
   rec.updated_at = now;
@@ -276,18 +278,21 @@ export function dbAdd(store, payload){
   }
 
   const cols = Object.keys(rec);
+  cols.forEach(c=> validateColumn(store, c));
   const placeholders = cols.map(()=> '?').join(',');
-  const sql = `INSERT INTO ${store} (${cols.join(',')}) VALUES (${placeholders})`;
+  const sql = `INSERT INTO ${quoteTable(store)} (${cols.map(c=> quoteId(c)).join(',')}) VALUES (${placeholders})`;
   const stmt = dbc.prepare(sql);
   stmt.run(...cols.map(c=> rec[c] === undefined ? null : rec[c]));
   // return inserted with id
-  return getById(store, rec.id ?? rec.row_id);
+  return dbGetById(store, rec.id ?? rec.row_id);
 }
 
 export function dbGetAll(store, filters=null){
   const dbc = getDB();
-  let rows = dbc.prepare(`SELECT * FROM ${store} WHERE deleted_at IS NULL`).all();
+  quoteTable(store);
+  let rows = dbc.prepare(`SELECT * FROM ${quoteTable(store)} WHERE ${quoteId('deleted_at')} IS NULL`).all();
   if(filters){
+    for(const k of Object.keys(filters)) validateColumn(store, k);
     rows = rows.filter(r=> Object.entries(filters).every(([k,v])=> r[k]===v));
   }
   return rows;
@@ -295,15 +300,17 @@ export function dbGetAll(store, filters=null){
 
 export function dbGetById(store, id){
   const dbc = getDB();
+  quoteTable(store);
   const keyCol = store==='receipt_rows' ? 'row_id' : 'id';
-  const row = dbc.prepare(`SELECT * FROM ${store} WHERE ${keyCol}=? AND deleted_at IS NULL`).get(id);
+  const row = dbc.prepare(`SELECT * FROM ${quoteTable(store)} WHERE ${quoteId(keyCol)}=? AND ${quoteId('deleted_at')} IS NULL`).get(id);
   return row || null;
 }
 
 export function dbGetByIdIncludeDeleted(store, id){
   const dbc = getDB();
+  quoteTable(store);
   const keyCol = store==='receipt_rows' ? 'row_id' : 'id';
-  return dbc.prepare(`SELECT * FROM ${store} WHERE ${keyCol}=?`).get(id) || null;
+  return dbc.prepare(`SELECT * FROM ${quoteTable(store)} WHERE ${quoteId(keyCol)}=?`).get(id) || null;
 }
 
 export function dbGetByIndex(store, index, value){
@@ -315,18 +322,23 @@ export function dbGetByIndex(store, index, value){
     'by_canonical_route':'canonical_route','by_receipt':'receipt_id','by_driver':'driver_id'
   };
   const col = idxMap[index] || index;
+  quoteTable(store);
+  validateColumn(store, col);
   const dbc = getDB();
   // handle compound
   if(Array.isArray(value)){
     // for by_ref_active [reference_id,is_reversed]
-    return dbc.prepare(`SELECT * FROM ${store} WHERE reference_id=? AND is_reversed=? AND deleted_at IS NULL`).all(value[0], value[1]);
+    validateColumn(store, 'reference_id'); validateColumn(store, 'is_reversed');
+    return dbc.prepare(`SELECT * FROM ${quoteTable(store)} WHERE ${quoteId('reference_id')}=? AND ${quoteId('is_reversed')}=? AND ${quoteId('deleted_at')} IS NULL`).all(value[0], value[1]);
   }
-  return dbc.prepare(`SELECT * FROM ${store} WHERE ${col}=? AND deleted_at IS NULL`).all(value);
+  return dbc.prepare(`SELECT * FROM ${quoteTable(store)} WHERE ${quoteId(col)}=? AND ${quoteId('deleted_at')} IS NULL`).all(value);
 }
 
 export function dbFindByFields(store, filters={}, options={}){
   const dbc = getDB();
-  let rows = dbc.prepare(`SELECT * FROM ${store}`).all();
+  quoteTable(store);
+  for(const k of Object.keys(filters)) validateColumn(store, k);
+  let rows = dbc.prepare(`SELECT * FROM ${quoteTable(store)}`).all();
   const includeDeleted = options.includeDeleted===true;
   return rows.filter(r=>{
     if(!includeDeleted && r.deleted_at !== null) return false;
@@ -336,6 +348,7 @@ export function dbFindByFields(store, filters={}, options={}){
 
 export function dbUpdate(store, id, patch){
   const dbc = getDB();
+  quoteTable(store);
   const existing = dbGetByIdIncludeDeleted(store, id);
   if(!existing) throw new Error(`Record ${id} not found in ${store}`);
   if(existing.deleted_at !== null) throw new Error(`Record ${id} is soft-deleted`);
@@ -343,10 +356,11 @@ export function dbUpdate(store, id, patch){
   merged = normalizeForStore(store, merged);
   merged.updated_at = Date.now();
   const cols = Object.keys(patch);
+  cols.forEach(c=> validateColumn(store, c));
   // always update updated_at
-  const setClause = cols.map(c=> `${c}=?`).join(', ') + ', updated_at=?';
+  const setClause = cols.map(c=> `${quoteId(c)}=?`).join(', ') + `, ${quoteId('updated_at')}=?`;
   const keyCol = store==='receipt_rows' ? 'row_id' : 'id';
-  const sql = `UPDATE ${store} SET ${setClause} WHERE ${keyCol}=?`;
+  const sql = `UPDATE ${quoteTable(store)} SET ${setClause} WHERE ${quoteId(keyCol)}=?`;
   const vals = cols.map(c=> merged[c] === undefined ? null : merged[c]);
   vals.push(merged.updated_at, id);
   dbc.prepare(sql).run(...vals);
@@ -355,19 +369,21 @@ export function dbUpdate(store, id, patch){
 
 export function dbDelete(store, id){
   const dbc = getDB();
+  quoteTable(store);
   const existing = dbGetByIdIncludeDeleted(store, id);
   if(!existing) throw new Error(`Record ${id} not found in ${store}`);
   if(existing.deleted_at !== null) throw new Error(`Record ${id} already deleted`);
   const now = Date.now();
   const keyCol = store==='receipt_rows' ? 'row_id' : 'id';
-  dbc.prepare(`UPDATE ${store} SET deleted_at=?, updated_at=? WHERE ${keyCol}=?`).run(now, now, id);
-  return dbc.prepare(`SELECT * FROM ${store} WHERE ${keyCol}=?`).get(id);
+  dbc.prepare(`UPDATE ${quoteTable(store)} SET ${quoteId('deleted_at')}=?, ${quoteId('updated_at')}=? WHERE ${quoteId(keyCol)}=?`).run(now, now, id);
+  return dbc.prepare(`SELECT * FROM ${quoteTable(store)} WHERE ${quoteId(keyCol)}=?`).get(id);
 }
 
 export function dbHardDelete(store, id){
   const dbc = getDB();
+  quoteTable(store);
   const keyCol = store==='receipt_rows' ? 'row_id' : 'id';
-  dbc.prepare(`DELETE FROM ${store} WHERE ${keyCol}=?`).run(id);
+  dbc.prepare(`DELETE FROM ${quoteTable(store)} WHERE ${quoteId(keyCol)}=?`).run(id);
 }
 
 export function dbTransaction(ops){
@@ -388,8 +404,9 @@ export function dbTransaction(ops){
     dbc.exec('COMMIT');
     return results;
   }catch(e){
-    try{ if(dbc.prepare('SELECT 1').get) dbc.exec('ROLLBACK'); }catch{}
-    // explicit rollback if still active — defer_foreign_keys inside restore handled separately
+    let rolledBack=false;
+    try{ dbc.exec('ROLLBACK'); rolledBack=true; }catch{}
+    if(!rolledBack){ try{ dbc.exec('ROLLBACK'); }catch{} }
     throw e;
   }
 }

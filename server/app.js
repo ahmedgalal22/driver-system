@@ -4,6 +4,8 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { getDB } from './db.js';
 import { restoreGuardMiddleware } from './middleware/restoreGuard.js';
+import { authRequired } from './middleware/auth.js';
+import { quoteId, quoteTable } from './utils/sql.js';
 
 import authRoutes from './routes/auth.js';
 import officesRoutes from './routes/offices.js';
@@ -21,10 +23,9 @@ export function createApp(){
   app.use(express.json({limit:'20mb'}));
   app.use(cookieParser());
 
-  // Ensure DB init
   getDB();
 
-  // Restore guard 503 — explicit, not BEGIN IMMEDIATE
+  // Restore guard 503 — explicit, not BEGIN IMMEDIATE; must be before all business routes
   app.use(restoreGuardMiddleware);
 
   // API
@@ -37,33 +38,39 @@ export function createApp(){
   app.use('/api/receipts', receiptsRoutes);
   app.use('/api/backup', backupRoutes);
 
-  // Health
+  // Health — allowed during restore
   app.get('/api/health', (req,res)=>{
     try{
       const db = getDB();
       const chk = db.prepare('PRAGMA integrity_check').get();
       res.json({ok: chk.integrity_check==='ok', db:'karta.db'});
-    }catch(e){ res.status(500).json({ok:false, error:e.message}); }
+    }catch(e){ res.status(500).json({ok:false, error:'health check failed'}); }
   });
 
-  // Ledger / balances passthrough (minimal)
-  app.get('/api/vehicles/:id/ledger', (req,res)=>{
+  // Ledger / balances — MUST require auth (fix: previously passed through without 401)
+  app.get('/api/vehicles/:id/ledger', authRequired, (req,res)=>{
     const db=getDB();
-    const rows=db.prepare(`SELECT * FROM vehicle_ledger WHERE vehicle_id=? AND deleted_at IS NULL AND is_reversed=0 ORDER BY date DESC`).all(req.params.id);
+    const rows=db.prepare(`SELECT * FROM ${quoteTable('vehicle_ledger')} WHERE ${quoteId('vehicle_id')}=? AND ${quoteId('deleted_at')} IS NULL AND ${quoteId('is_reversed')}=0 ORDER BY ${quoteId('date')} DESC`).all(req.params.id);
     res.json(rows);
   });
-  app.get('/api/offices/:id/balance', (req,res)=>{
+  app.get('/api/offices/:id/balance', authRequired, (req,res)=>{
     const db=getDB();
-    const rows=db.prepare(`SELECT * FROM vehicle_ledger WHERE client_id=? AND client_type='office' AND owner_id=? AND is_reversed=0 AND deleted_at IS NULL`).all(req.params.id, req.params.id);
+    const rows=db.prepare(`SELECT * FROM ${quoteTable('vehicle_ledger')} WHERE ${quoteId('client_id')}=? AND ${quoteId('client_type')}='office' AND ${quoteId('owner_id')}=? AND ${quoteId('is_reversed')}=0 AND ${quoteId('deleted_at')} IS NULL`).all(req.params.id, req.params.id);
     res.json(rows);
   });
 
-  // Static drievrsystem
+  // Static drievrsystem (no auth — serves SPA shell; API inside still gated)
   app.use(express.static(path.join(root, 'drievrsystem')));
 
-  // SPA fallback
+  // SPA fallback (no auth)
   app.get('*', (req,res)=>{
     res.sendFile(path.join(root, 'drievrsystem', 'index.html'));
+  });
+
+  // Generic error handler — sanitize
+  app.use((err, req, res, next)=>{
+    console.error('[unhandled]', err && err.message ? err.message : err);
+    res.status(500).json({code:'internal', message:'internal error'});
   });
 
   return app;
