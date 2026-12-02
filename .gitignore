@@ -1,0 +1,11 @@
+node_modules/
+npm-debug.log*
+package-lock.json
+Karta/
+karta.db
+karta.db-*
+*.db
+*.sqlite
+*.sqlite3
+.DS_Store
+/tmp/

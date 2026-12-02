@@ -1,0 +1,398 @@
+import { DatabaseSync } from 'node:sqlite';
+import fs from 'fs';
+import path from 'path';
+import { DB_PATH, DATA_DIR } from './config.js';
+import { normalizeRecordForStore } from './utils/normalize.js';
+
+let db = null;
+
+// All 10 business stores — no sessions table (in-memory Map per spec)
+const STORES = [
+  'adminCredentials','vehicles','vehicle_ledger','offices','loadPrices',
+  'receipts','vehicleOwners','drivers','receipt_rows','mainCapitalTreasury'
+];
+
+// Child-first delete order (for RESTRICT semantics even when deferred)
+const CHILD_FIRST = [
+  'receipt_rows','vehicle_ledger','vehicles','drivers','receipts',
+  'offices','vehicleOwners','loadPrices','mainCapitalTreasury','adminCredentials'
+];
+// Parent-first insert order
+const PARENT_FIRST = [...CHILD_FIRST].reverse();
+
+function ensureDataDir(){
+  fs.mkdirSync(DATA_DIR, {recursive:true});
+}
+
+export function getDB(){
+  if(db) return db;
+  ensureDataDir();
+  const exists = fs.existsSync(DB_PATH);
+  db = new DatabaseSync(DB_PATH);
+  db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
+  initSchema(db, !exists);
+  return db;
+}
+
+export function closeDB(){
+  if(db){
+    try{ db.close(); }catch{}
+    db = null;
+  }
+}
+
+function initSchema(conn, fresh=false){
+  // Check if tables exist
+  const tables = conn.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r=>r.name);
+  if(tables.length===0) fresh=true;
+  if(!fresh && tables.includes('receipts')) return; // already initialized
+
+  // Enable FKs must be on
+  conn.exec('PRAGMA foreign_keys=ON;');
+
+  // 1. vehicleOwners
+  conn.exec(`
+    CREATE TABLE IF NOT EXISTS vehicleOwners (
+      id TEXT PRIMARY KEY,
+      vehicle_number TEXT NOT NULL,
+      name TEXT NOT NULL,
+      notes TEXT,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+      updated_at INTEGER,
+      deleted_at INTEGER
+    ) STRICT;
+  `);
+  conn.exec(`CREATE INDEX IF NOT EXISTS idx_vehicleOwners_name ON vehicleOwners(name) WHERE deleted_at IS NULL;`);
+  conn.exec(`CREATE INDEX IF NOT EXISTS idx_vehicleOwners_deleted ON vehicleOwners(deleted_at);`);
+  // Optional partial unique on vehicle_number where active
+  conn.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_vehicleOwners_number_active ON vehicleOwners(vehicle_number) WHERE deleted_at IS NULL;`);
+
+  // 2. offices
+  conn.exec(`
+    CREATE TABLE IF NOT EXISTS offices (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      phone TEXT,
+      hamolaRows TEXT,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+      updated_at INTEGER,
+      deleted_at INTEGER
+    ) STRICT;
+  `);
+  conn.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_offices_name_active ON offices(name) WHERE deleted_at IS NULL;`);
+  conn.exec(`CREATE INDEX IF NOT EXISTS idx_offices_deleted ON offices(deleted_at);`);
+
+  // 3. drivers — TEXT PK, not INTEGER
+  conn.exec(`
+    CREATE TABLE IF NOT EXISTS drivers (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      phone TEXT,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+      updated_at INTEGER,
+      deleted_at INTEGER
+    ) STRICT;
+  `);
+  conn.exec(`CREATE INDEX IF NOT EXISTS idx_drivers_name ON drivers(name) WHERE deleted_at IS NULL;`);
+  conn.exec(`CREATE INDEX IF NOT EXISTS idx_drivers_phone ON drivers(phone) WHERE deleted_at IS NULL;`);
+  conn.exec(`CREATE INDEX IF NOT EXISTS idx_drivers_deleted ON drivers(deleted_at);`);
+
+  // 4. vehicles — owner_id -> vehicleOwners, NOT office_id
+  conn.exec(`
+    CREATE TABLE IF NOT EXISTS vehicles (
+      id TEXT PRIMARY KEY,
+      plate TEXT NOT NULL,
+      owner_id TEXT REFERENCES vehicleOwners(id) ON DELETE SET NULL ON UPDATE CASCADE DEFERRABLE INITIALLY DEFERRED,
+      owner_name TEXT,
+      notes TEXT,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+      updated_at INTEGER,
+      deleted_at INTEGER
+    ) STRICT;
+  `);
+  conn.exec(`CREATE INDEX IF NOT EXISTS idx_vehicles_plate ON vehicles(plate) WHERE deleted_at IS NULL;`);
+  conn.exec(`CREATE INDEX IF NOT EXISTS idx_vehicles_owner ON vehicles(owner_id) WHERE deleted_at IS NULL;`);
+  conn.exec(`CREATE INDEX IF NOT EXISTS idx_vehicles_deleted ON vehicles(deleted_at);`);
+
+  // 5. receipts
+  conn.exec(`
+    CREATE TABLE IF NOT EXISTS receipts (
+      id TEXT PRIMARY KEY,
+      client_id TEXT,
+      client_type TEXT CHECK(client_type IN ('owner','office')),
+      client_name TEXT,
+      receipt_date TEXT,
+      total INTEGER NOT NULL DEFAULT 0 CHECK(total >= 0),
+      notes TEXT,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+      updated_at INTEGER,
+      deleted_at INTEGER
+    ) STRICT;
+  `);
+  conn.exec(`CREATE INDEX IF NOT EXISTS idx_receipts_client ON receipts(client_id) WHERE deleted_at IS NULL;`);
+  conn.exec(`CREATE INDEX IF NOT EXISTS idx_receipts_date ON receipts(receipt_date) WHERE deleted_at IS NULL;`);
+  conn.exec(`CREATE INDEX IF NOT EXISTS idx_receipts_deleted ON receipts(deleted_at);`);
+
+  // 6. receipt_rows — vehicle_id NOT NULL RESTRICT
+  conn.exec(`
+    CREATE TABLE IF NOT EXISTS receipt_rows (
+      row_id TEXT PRIMARY KEY,
+      receipt_id TEXT NOT NULL REFERENCES receipts(id) ON DELETE RESTRICT ON UPDATE CASCADE DEFERRABLE INITIALLY DEFERRED,
+      driver_id TEXT REFERENCES drivers(id) ON DELETE SET NULL ON UPDATE CASCADE DEFERRABLE INITIALLY DEFERRED,
+      vehicle_id TEXT NOT NULL REFERENCES vehicles(id) ON DELETE RESTRICT ON UPDATE CASCADE DEFERRABLE INITIALLY DEFERRED,
+      vehicle_plate TEXT,
+      driver_price INTEGER NOT NULL DEFAULT 0,
+      driver_settlement_price INTEGER,
+      loading TEXT,
+      destination TEXT,
+      office TEXT,
+      advance INTEGER NOT NULL DEFAULT 0,
+      net INTEGER NOT NULL DEFAULT 0,
+      sarf INTEGER NOT NULL DEFAULT 0,
+      kartano TEXT,
+      date TEXT,
+      driver_name TEXT,
+      type TEXT,
+      weight TEXT,
+      weight2 TEXT,
+      deficit TEXT,
+      weightTotal TEXT,
+      officeAmount INTEGER NOT NULL DEFAULT 0,
+      discount INTEGER NOT NULL DEFAULT 0,
+      "add" INTEGER NOT NULL DEFAULT 0,
+      row_order INTEGER,
+      payment_status TEXT NOT NULL DEFAULT 'unpaid' CHECK(payment_status IN ('unpaid','paid')),
+      created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+      updated_at INTEGER,
+      deleted_at INTEGER
+    ) STRICT;
+  `);
+  conn.exec(`CREATE INDEX IF NOT EXISTS idx_receipt_rows_receipt ON receipt_rows(receipt_id) WHERE deleted_at IS NULL;`);
+  conn.exec(`CREATE INDEX IF NOT EXISTS idx_receipt_rows_driver ON receipt_rows(driver_id) WHERE deleted_at IS NULL;`);
+  conn.exec(`CREATE INDEX IF NOT EXISTS idx_receipt_rows_vehicle ON receipt_rows(vehicle_id) WHERE deleted_at IS NULL;`);
+  conn.exec(`CREATE INDEX IF NOT EXISTS idx_receipt_rows_receipt_driver ON receipt_rows(receipt_id, driver_id) WHERE deleted_at IS NULL;`);
+
+  // 7. vehicle_ledger
+  conn.exec(`
+    CREATE TABLE IF NOT EXISTS vehicle_ledger (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      owner_id TEXT,
+      owner_name TEXT,
+      client_id TEXT,
+      client_type TEXT,
+      client_name TEXT,
+      vehicle_id TEXT REFERENCES vehicles(id) ON DELETE SET NULL ON UPDATE CASCADE DEFERRABLE INITIALLY DEFERRED,
+      vehicle_plate TEXT,
+      type TEXT CHECK(type IN ('deposit','withdraw')),
+      effect TEXT,
+      amount INTEGER NOT NULL,
+      reference_type TEXT,
+      reference_id TEXT,
+      date TEXT,
+      applied_at TEXT,
+      is_reversed INTEGER NOT NULL DEFAULT 0,
+      reversed_at TEXT,
+      note TEXT,
+      maintenance_type TEXT,
+      maintenance_quantity REAL,
+      batch_id TEXT,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+      updated_at INTEGER,
+      deleted_at INTEGER
+    ) STRICT;
+  `);
+  conn.exec(`CREATE INDEX IF NOT EXISTS idx_ledger_vehicle ON vehicle_ledger(vehicle_id) WHERE deleted_at IS NULL;`);
+  conn.exec(`CREATE INDEX IF NOT EXISTS idx_ledger_reference ON vehicle_ledger(reference_id) WHERE deleted_at IS NULL;`);
+  conn.exec(`CREATE INDEX IF NOT EXISTS idx_ledger_reference_type ON vehicle_ledger(reference_type) WHERE deleted_at IS NULL;`);
+  conn.exec(`CREATE INDEX IF NOT EXISTS idx_ledger_effect ON vehicle_ledger(effect) WHERE deleted_at IS NULL;`);
+  conn.exec(`CREATE INDEX IF NOT EXISTS idx_ledger_type ON vehicle_ledger(type) WHERE deleted_at IS NULL;`);
+  conn.exec(`CREATE INDEX IF NOT EXISTS idx_ledger_is_reversed ON vehicle_ledger(is_reversed) WHERE deleted_at IS NULL;`);
+  conn.exec(`CREATE INDEX IF NOT EXISTS idx_ledger_ref_active ON vehicle_ledger(reference_id, is_reversed) WHERE deleted_at IS NULL;`);
+  conn.exec(`CREATE INDEX IF NOT EXISTS idx_ledger_deleted ON vehicle_ledger(deleted_at);`);
+
+  // 8. loadPrices
+  conn.exec(`
+    CREATE TABLE IF NOT EXISTS loadPrices (
+      id TEXT PRIMARY KEY,
+      loading TEXT,
+      destination TEXT,
+      canonical_loading TEXT,
+      canonical_destination TEXT,
+      canonical_route TEXT,
+      price INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+      updated_at INTEGER,
+      deleted_at INTEGER
+    ) STRICT;
+  `);
+  conn.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_loadPrices_route_active ON loadPrices(canonical_route) WHERE deleted_at IS NULL;`);
+  conn.exec(`CREATE INDEX IF NOT EXISTS idx_loadPrices_deleted ON loadPrices(deleted_at);`);
+
+  // 9. mainCapitalTreasury
+  conn.exec(`
+    CREATE TABLE IF NOT EXISTS mainCapitalTreasury (
+      id TEXT PRIMARY KEY,
+      type TEXT CHECK(type IN ('deposit','withdraw')),
+      amount INTEGER NOT NULL,
+      date TEXT,
+      note TEXT,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+      updated_at INTEGER,
+      deleted_at INTEGER
+    ) STRICT;
+  `);
+  conn.exec(`CREATE INDEX IF NOT EXISTS idx_capital_type ON mainCapitalTreasury(type) WHERE deleted_at IS NULL;`);
+  conn.exec(`CREATE INDEX IF NOT EXISTS idx_capital_deleted ON mainCapitalTreasury(deleted_at);`);
+
+  // 10. adminCredentials — deleted_at must be NULL
+  conn.exec(`
+    CREATE TABLE IF NOT EXISTS adminCredentials (
+      id TEXT PRIMARY KEY CHECK(id='admin'),
+      password_hash TEXT NOT NULL,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+      updated_at INTEGER,
+      deleted_at INTEGER CHECK(deleted_at IS NULL)
+    ) STRICT;
+  `);
+}
+
+// Helpers for normalize before insert
+export function normalizeForStore(store, payload){
+  return normalizeRecordForStore(store, payload);
+}
+
+// Generic CRUD with driver normalization + timestamps
+export function dbAdd(store, payload){
+  const dbc = getDB();
+  let rec = normalizeForStore(store, payload);
+  const now = Date.now();
+  rec.updated_at = now;
+  if(rec.created_at == null) rec.created_at = now;
+  if(rec.deleted_at === undefined) rec.deleted_at = null;
+
+  // For drivers: generate UUID if no id
+  if(store==='drivers' && !rec.id){
+    rec.id = crypto.randomUUID();
+  }
+
+  const cols = Object.keys(rec);
+  const placeholders = cols.map(()=> '?').join(',');
+  const sql = `INSERT INTO ${store} (${cols.join(',')}) VALUES (${placeholders})`;
+  const stmt = dbc.prepare(sql);
+  stmt.run(...cols.map(c=> rec[c] === undefined ? null : rec[c]));
+  // return inserted with id
+  return getById(store, rec.id ?? rec.row_id);
+}
+
+export function dbGetAll(store, filters=null){
+  const dbc = getDB();
+  let rows = dbc.prepare(`SELECT * FROM ${store} WHERE deleted_at IS NULL`).all();
+  if(filters){
+    rows = rows.filter(r=> Object.entries(filters).every(([k,v])=> r[k]===v));
+  }
+  return rows;
+}
+
+export function dbGetById(store, id){
+  const dbc = getDB();
+  const keyCol = store==='receipt_rows' ? 'row_id' : 'id';
+  const row = dbc.prepare(`SELECT * FROM ${store} WHERE ${keyCol}=? AND deleted_at IS NULL`).get(id);
+  return row || null;
+}
+
+export function dbGetByIdIncludeDeleted(store, id){
+  const dbc = getDB();
+  const keyCol = store==='receipt_rows' ? 'row_id' : 'id';
+  return dbc.prepare(`SELECT * FROM ${store} WHERE ${keyCol}=?`).get(id) || null;
+}
+
+export function dbGetByIndex(store, index, value){
+  // Map indexes to columns for SQLite
+  const idxMap = {
+    'by_vehicle':'vehicle_id','by_reference_id':'reference_id','by_reference_type':'reference_type',
+    'by_effect':'effect','by_type':'type','by_is_reversed':'is_reversed','by_deleted':'deleted_at',
+    'by_plate':'plate','by_office':'owner_id','by_name':'name','by_phone':'phone',
+    'by_canonical_route':'canonical_route','by_receipt':'receipt_id','by_driver':'driver_id'
+  };
+  const col = idxMap[index] || index;
+  const dbc = getDB();
+  // handle compound
+  if(Array.isArray(value)){
+    // for by_ref_active [reference_id,is_reversed]
+    return dbc.prepare(`SELECT * FROM ${store} WHERE reference_id=? AND is_reversed=? AND deleted_at IS NULL`).all(value[0], value[1]);
+  }
+  return dbc.prepare(`SELECT * FROM ${store} WHERE ${col}=? AND deleted_at IS NULL`).all(value);
+}
+
+export function dbFindByFields(store, filters={}, options={}){
+  const dbc = getDB();
+  let rows = dbc.prepare(`SELECT * FROM ${store}`).all();
+  const includeDeleted = options.includeDeleted===true;
+  return rows.filter(r=>{
+    if(!includeDeleted && r.deleted_at !== null) return false;
+    return Object.entries(filters).every(([k,v])=> r[k]===v);
+  });
+}
+
+export function dbUpdate(store, id, patch){
+  const dbc = getDB();
+  const existing = dbGetByIdIncludeDeleted(store, id);
+  if(!existing) throw new Error(`Record ${id} not found in ${store}`);
+  if(existing.deleted_at !== null) throw new Error(`Record ${id} is soft-deleted`);
+  let merged = {...existing, ...patch};
+  merged = normalizeForStore(store, merged);
+  merged.updated_at = Date.now();
+  const cols = Object.keys(patch);
+  // always update updated_at
+  const setClause = cols.map(c=> `${c}=?`).join(', ') + ', updated_at=?';
+  const keyCol = store==='receipt_rows' ? 'row_id' : 'id';
+  const sql = `UPDATE ${store} SET ${setClause} WHERE ${keyCol}=?`;
+  const vals = cols.map(c=> merged[c] === undefined ? null : merged[c]);
+  vals.push(merged.updated_at, id);
+  dbc.prepare(sql).run(...vals);
+  return dbGetById(store, id);
+}
+
+export function dbDelete(store, id){
+  const dbc = getDB();
+  const existing = dbGetByIdIncludeDeleted(store, id);
+  if(!existing) throw new Error(`Record ${id} not found in ${store}`);
+  if(existing.deleted_at !== null) throw new Error(`Record ${id} already deleted`);
+  const now = Date.now();
+  const keyCol = store==='receipt_rows' ? 'row_id' : 'id';
+  dbc.prepare(`UPDATE ${store} SET deleted_at=?, updated_at=? WHERE ${keyCol}=?`).run(now, now, id);
+  return dbc.prepare(`SELECT * FROM ${store} WHERE ${keyCol}=?`).get(id);
+}
+
+export function dbHardDelete(store, id){
+  const dbc = getDB();
+  const keyCol = store==='receipt_rows' ? 'row_id' : 'id';
+  dbc.prepare(`DELETE FROM ${store} WHERE ${keyCol}=?`).run(id);
+}
+
+export function dbTransaction(ops){
+  const dbc = getDB();
+  const results=[];
+  dbc.exec('BEGIN IMMEDIATE');
+  try{
+    for(const op of ops){
+      if(op.op==='add'){
+        results.push(dbAdd(op.store, op.payload));
+      } else if(op.op==='update'){
+        results.push(dbUpdate(op.store, op.id, op.patch));
+      } else if(op.op==='delete'){
+        if(op.hard) results.push(dbHardDelete(op.store, op.id));
+        else results.push(dbDelete(op.store, op.id));
+      } else throw new Error(`Unknown op ${op.op}`);
+    }
+    dbc.exec('COMMIT');
+    return results;
+  }catch(e){
+    try{ if(dbc.prepare('SELECT 1').get) dbc.exec('ROLLBACK'); }catch{}
+    // explicit rollback if still active — defer_foreign_keys inside restore handled separately
+    throw e;
+  }
+}
+
+// For restore: export order lists
+export { CHILD_FIRST, PARENT_FIRST, STORES };
