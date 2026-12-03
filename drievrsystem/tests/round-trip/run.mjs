@@ -133,7 +133,7 @@ console.log('\n══ STAGE A — form payload (collector fingerprints) ══')
   ["noloon       : _num(row, 'receipt-noloon')", 'collector maps noloon'],
   ["ohda         : _num(row, 'receipt-ohda')", 'collector maps ohda'],
   ["sarf         : _num(row, 'receipt-sarf')", 'collector maps sarf'],
-  ["receiptRows.push({ _type: 'separator', vehicleName, subtotal, notes, isAuto })", 'collector emits separator rows'],
+  ["receiptRows.push({ _type: 'separator', vehicleName: null, subtotal, notes, isAuto })", 'collector emits separator rows'],
 ].forEach(([s, l]) => fingerprint(RECEIPTS_SRC, s, l));
 
 // ══ Receipt Number phase — PERMANENT removal census (production sources) ══
@@ -445,8 +445,8 @@ for (const t of displayTable) {
 }
 const dmap = Object.fromEntries(displayTable.map(t => [t.col, t.rendered]));
 // Correctly rendered (bridged from persisted cents/slots)
-ok(dmap.car === 'أ ب ج 1234' && dmap.office === 'شركة الأمل' && dmap.loading === 'طنطا' && dmap.taktik === 'القاهرة',
-   'AllForms OK: car / office / loading / taktik(الجهة)');
+ok(dmap.office === 'شركة الأمل' && dmap.loading === 'طنطا' && dmap.taktik === 'القاهرة',
+   'AllForms OK: office / loading / taktik(الجهة) — car removed from payout table (single vehicle per receipt)');
 ok(dmap.noloon === '20' && dmap.ohda === '150', `AllForms OK: نولون=${dmap.noloon} عهدة=${dmap.ohda} (cents→decimal)`);
 ok(dmap.sarf === '30.00' && dmap.net === '759.96', `AllForms OK: sarf=${dmap.sarf} net=${dmap.net} (persisted net displays CORRECTLY)`);
 // Restored columns render the entered values (Phase 5 — Step 3 read bridges)
@@ -473,7 +473,6 @@ console.log('\n══ STAGE F — edit form reconstruction (REAL bridge) ══'
 [
   "setF('receipt-kartano',       ui.kartano);",
   "setF('receipt-data',          rowData.driver_id ? (driverNames.get(rowData.driver_id) || '') : '');",
-  "setF('receipt-car',           ui.car);",
   "setF('receipt-noloon',        Money.fmt(ui.noloon));",
   "setF('receipt-net',           Money.fmt(calculateRowNet(ui)));",
 ].forEach((s) => fingerprint(RECEIPTS_SRC, s, 'loadReceiptForEdit mapping: ' + s.slice(0, 44)));
@@ -497,7 +496,7 @@ const simDriverNames = new Map([[pA.driver_id, 'السائق أحمد']]);
 const editFields = {
   'receipt-kartano': uiA.kartano, 'receipt-date': uiA.date,
   'receipt-data': pA.driver_id ? (simDriverNames.get(pA.driver_id) || '') : '',
-  'receipt-car': uiA.car, 'receipt-weight': uiA.weight,
+  'receipt-weight': uiA.weight,
   'receipt-deficit': uiA.deficit, 'receipt-type': uiA.type, 'receipt-office': uiA.office,
   'receipt-loading': uiA.loading, 'receipt-taktik': uiA.taktik,
   'receipt-noloon': Money.fmt(uiA.noloon),
@@ -506,9 +505,9 @@ const editFields = {
   'receipt-sarf': Money.fmt(uiA.sarf), 'receipt-add': uiA.add,
   'receipt-net': Money.fmt(calculateRowNet(uiA)) };
 for (const [k, v] of Object.entries(editFields)) console.log(`   ${k.padEnd(22)} = ${J(v)}`);
-ok(editFields['receipt-car'] === 'أ ب ج 1234' && editFields['receipt-office'] === 'شركة الأمل'
+ok(editFields['receipt-office'] === 'شركة الأمل'
    && editFields['receipt-loading'] === 'طنطا' && editFields['receipt-taktik'] === 'القاهرة',
-   'Edit OK: car / office / loading / taktik reconstructed');
+   'Edit OK: office / loading / taktik reconstructed (car removed)');
 ok(editFields['receipt-noloon'] === '20.00' && editFields['receipt-ohda'] === '150.00'
    && editFields['receipt-sarf'] === '30.00' && editFields['receipt-net'] === '759.96',
    'Edit OK: نولون / عهدة / sarf / net reconstructed from persisted cents');

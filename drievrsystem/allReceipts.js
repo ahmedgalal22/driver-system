@@ -830,7 +830,6 @@ const _RECEIPT_PRINT_COLS = Object.freeze([
   { key: 'kartano',      label: 'رقم الكارتة',  type: 'text',   printHide: false, conditional: false },
   { key: 'date',         label: 'التاريخ',       type: 'text',   printHide: false, conditional: false },
   { key: 'data',         label: 'اسم السائق',    type: 'text',   printHide: false, conditional: false },
-  { key: 'car',          label: 'رقم المركبة',   type: 'text',   printHide: false, conditional: false },
   { key: 'weight',       label: 'الوزن',        type: 'number', printHide: false, conditional: true  },
   { key: 'deficit',      label: 'عجز',           type: 'number', printHide: false, conditional: false },
   { key: 'loading',      label: 'التحميل',       type: 'text',   printHide: false, conditional: false },

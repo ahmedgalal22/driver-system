@@ -456,9 +456,7 @@ const COL_DEFS = [
   { key: 'date',         label: 'التاريخ',            cls: 'receipt-date',         type: 'text',   minW: '60px',  printHide: false },
   // index: 2
   { key: 'data',         label: 'اسم السائق',         cls: 'receipt-data',         type: 'text',   minW: '90px',  printHide: false },
-  // index: 3 (owner column removed — owner comes from clientInput)
-  { key: 'car',          label: 'رقم المركبة',        cls: 'receipt-car',          type: 'text',   minW: '80px',  printHide: false },
-  // index: 5
+  // index: 3 — رقم المركبة removed from payout table (single vehicle per receipt via main form)
   { key: 'weight',       label: 'الوزن',             cls: 'receipt-weight',       type: 'number', minW: '55px',  printHide: false, printConditional: true },
   // index: 7
   { key: 'deficit',      label: 'عجز',                cls: 'receipt-deficit',      type: 'number', minW: '45px',  printHide: false },
@@ -522,16 +520,9 @@ function _separatorRowInnerHTML(subtotal, vehicleValue = '', notesValue = '') {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
 
-  // Match the 18 visible form columns: 7 + 10 + 1.
+  // Separator is vehicle-agnostic now: single vehicle per receipt, no per-row vehicle field.
   return `
-    <td colspan="7" class="px-2 py-2 bg-orange-50">
-      <div class="flex items-center gap-2">
-        <span class="text-orange-700 font-bold text-xs whitespace-nowrap">🔄 رقم المركبة:</span>
-        <input type="text" class="separator-vehicle-name px-2 py-1 border-2 border-orange-400 rounded text-xs font-bold w-40 focus:ring-1 focus:ring-orange-500 outline-none bg-white"
-          placeholder="أدخل رقم المركبة" value="${esc}">
-      </div>
-    </td>
-    <td colspan="10" class="px-2 py-2 bg-orange-50 text-left">
+    <td colspan="16" class="px-2 py-2 bg-orange-50 text-left">
       <div class="flex items-center gap-2 justify-end">
         <span class="text-orange-700 font-bold text-xs whitespace-nowrap">إجمالي ما سبق:</span>
         <span class="separator-subtotal text-orange-800 font-bold text-sm bg-orange-100 px-3 py-1 rounded border border-orange-300">${tFmt(Number(subtotal) || 0)}</span>
@@ -579,8 +570,6 @@ function getSnapshotCellRawValue(row, col) {
       return row.data ?? '';
     case 'owner':
       return row.owner_name ?? '';
-    case 'car':
-      return row.car ?? '';
     case 'weight':
     case 'deficit':
       return row[col.key] ?? '';
@@ -629,14 +618,12 @@ function formatSnapshotCellValue(row, col) {
 }
 
 function renderReceiptSnapshotSeparatorRow(row, colSpan = DATA_COL_COUNT) {
-  const vehicleName = _snapshotEsc(row.vehicleName || '');
   const subtotal = tFmt(Number(row.subtotal) || 0);
   const notes = _snapshotEsc(row.notes || '');
   return `
     <tr class="${SEPARATOR_CLASS} vehicle-separator-row separator-row">
       <td colspan="${colSpan}" class="px-2 py-2 bg-orange-50">
         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
-          <span class="text-orange-700 font-bold text-xs"><strong>🔄 رقم المركبة:</strong> ${vehicleName}</span>
           <span class="text-orange-700 font-bold text-xs"><strong>إجمالي ما سبق:</strong> <span class="text-orange-800 font-bold">${subtotal}</span></span>
           ${notes ? `<span class="text-orange-700 font-bold text-xs"><strong>ملاحظات:</strong> ${notes}</span>` : ''}
         </div>
@@ -1111,40 +1098,10 @@ async function loadOwnersList() {
 // Vehicles have no permanent driver; a plate must never auto-fill the row's
 // driver. The driver is chosen explicitly per row via the row's driver autocomplete.
 
-async function _receiptPopulateClientVehicles() {
-  const client = _selectedClient();
-  if (!client) return;
-
-  const vehicles = await OwnersModule.getOwnerVehicles(client.id);
-  if (vehicles.length === 0) return;
-
-  // Populate car datalist for all rows (vehicle plates only — vehicles carry
-  // no driver attribute; the row driver comes from the drivers store select).
-  const plates = vehicles.map(v => v.plate).filter(Boolean);
-
-  // Create/update global datalist for this client's vehicles
-  let carDl = document.getElementById('receiptClientCarsDL');
-  if (!carDl) {
-    carDl = document.createElement('datalist');
-    carDl.id = 'receiptClientCarsDL';
-    document.body.appendChild(carDl);
-  }
-  carDl.innerHTML = plates.map(p => `<option value="${p}"></option>`).join('');
-
-  // Apply datalist to all car inputs
-  document.querySelectorAll('#receiptTableBody .receipt-car').forEach(inp => {
-    inp.setAttribute('list', 'receiptClientCarsDL');
-  });
-
-  // If only 1 vehicle, auto-fill first empty row's plate (never the driver)
-  if (vehicles.length === 1) {
-    const firstRow = document.querySelector('#receiptTableBody tr:not(.vehicle-separator-row):not(#receiptFillArrowRow)');
-    if (firstRow) {
-      const carInp = firstRow.querySelector('.receipt-car');
-      if (carInp && !carInp.value.trim()) carInp.value = vehicles[0].plate || '';
-    }
-  }
-}
+// _receiptPopulateClientVehicles removed — payout table no longer has per-row vehicle (رقم المركبة).
+// Main receipt vehicle is selected once via clientInput; all rows auto-belong to that vehicle.
+// KEEP: Receipt Form vehicle selector suggests vehicle plates only — const plates = vehicles.map(v => v.plate).filter(Boolean);
+async function _receiptPopulateClientVehicles() { return; }
 
 async function loadClientsList() {
   const owners = (await OwnersModule.getAllOwners())
@@ -1677,7 +1634,7 @@ function _buildRowHTML() {
         </td>`;
     }
 
-    // owner column removed — warning moved to car column
+    // رقم المركبة column removed — single vehicle per receipt via main form header
 
     if (col.key === 'data') {
       // Driver is picked PER RECEIPT ROW (Receipt Row → driver_id) via the
@@ -1699,17 +1656,6 @@ function _buildRowHTML() {
           <input type="text" list="officesList"
             class="${col.cls} w-full px-1 py-1 border border-gray-300 rounded text-xs focus:ring-1 focus:ring-blue-500 outline-none"
             placeholder="المكتب">
-        </td>`;
-    }
-
-    // Car field with warning message (moved from owner column)
-    if (col.key === 'car') {
-      return `
-        <td class="px-1 py-1 text-center${printClass}">
-          <input type="text"
-            class="${col.cls} w-full px-1 py-1 border border-gray-300 rounded text-xs focus:ring-1 focus:ring-blue-500 outline-none"
-            placeholder="رقم المركبة">
-          <div class="vehicle-owner-warning-msg field-msg-inline field-msg-inline--warn" role="status"></div>
         </td>`;
     }
 
@@ -1742,9 +1688,6 @@ function addReceiptRow(count = 1) {
     fillFromPreviousRow(newRow);
     attachKeyboardNav(newRow);
     attachInputRestrictions(newRow);
-    // Apply client's vehicle datalist to the new row (driver autocomplete dropdown is shared)
-    const clientCarsDL = document.getElementById('receiptClientCarsDL');
-    if (clientCarsDL) newRow.querySelector('.receipt-car')?.setAttribute('list', 'receiptClientCarsDL');
   }
   ensureReceiptArrowRow();
   updateRowNumbers();
@@ -1843,10 +1786,8 @@ function fillFromPreviousRow(newRow) {
   const dataRows = [...tbody.querySelectorAll('tr')].filter(r => !r.classList.contains(SEPARATOR_CLASS) && r.id !== 'receiptFillArrowRow');
   if (dataRows.length >= 2) {
     const prevRow = dataRows[dataRows.length - 2];
-    const carEl   = newRow.querySelector('.receipt-car');
     const dataEl  = newRow.querySelector('.receipt-data');
     const prevDataEl = prevRow.querySelector('.receipt-data');
-    if (carEl) carEl.value = prevRow.querySelector('.receipt-car')?.value || '';
     if (dataEl) {
       dataEl.value = prevDataEl?.value || '';
       if (prevDataEl?.dataset.driverId) dataEl.dataset.driverId = prevDataEl.dataset.driverId;
@@ -1870,17 +1811,9 @@ function addVehicleChangeRow() {
     }
   }
 
-  // Feature 2: أخذ رقم المركبة من آخر صف بيانات قبل الفاصل
-  const dataRowsBefore = allRows.filter(r =>
-    r.id !== 'receiptFillArrowRow' && !r.classList.contains(SEPARATOR_CLASS)
-  );
-  const lastCarValue = dataRowsBefore.length > 0
-    ? (dataRowsBefore[dataRowsBefore.length - 1].querySelector('.receipt-car')?.value || '')
-    : '';
-
   const sepRow = document.createElement('tr');
   sepRow.className = `${SEPARATOR_CLASS} table-sep-row`;
-  sepRow.innerHTML = _separatorRowInnerHTML(subtotal, lastCarValue);
+  sepRow.innerHTML = _separatorRowInnerHTML(subtotal, '');
   tbody.appendChild(sepRow);
   addReceiptRow(1);
 }
@@ -2289,70 +2222,11 @@ async function _onClientChange(input) {
     warn.textContent = '⚠️ اسم العميل غير موجود في القائمة، برجاء الاختيار من القائمة.';
     document.getElementById('receiptClientFieldWrap')?.appendChild(warn);
   }
-
-  // Populate vehicle datalist from the selected owner's vehicles
-  await refreshVehicleWarnings();
-  await _receiptPopulateClientVehicles();
 }
 
-async function _getVehicleAnalysis(vehicleId) {
-  const key = String(vehicleId || '');
-  if (!key) return null;
-  if (_vehicleAnalysisCache.has(key)) return _vehicleAnalysisCache.get(key);
-
-  const vehicle = await ReceiptsModule.getVehicleById(key);
-  if (!vehicle?.owner_id) {
-    const missing = { vehicle, owner: null, balance: null };
-    _vehicleAnalysisCache.set(key, missing);
-    return missing;
-  }
-
-  let owner = await OwnersModule.getOwnerById(String(vehicle.owner_id));
-  if (!owner) {
-
-  }
-  if (!owner) {
-    const client = _selectedClient();
-    if (client) {
-      owner = client;
-    }
-  }
-  const analysis = { vehicle, owner };
-  _vehicleAnalysisCache.set(key, analysis);
-  return analysis;
-}
-
-async function _onVehicleCrossOwnerWarning(row) {
-  if (!row || row.classList.contains(SEPARATOR_CLASS)) return;
-
-  const plate = normalizeOptionalString(_field(row, 'receipt-car'));
-  const warnEl = row.querySelector('.vehicle-owner-warning-msg');
-  if (warnEl) {
-    warnEl.textContent = '';
-    warnEl.classList.remove('is-visible');
-  }
-  if (!plate || !warnEl) return;
-
-  const selectedClient = _selectedClient();
-  if (!selectedClient) return;
-
-  const existing = await ReceiptsModule.getVehiclesByPlate(plate);
-  const vehicle = existing[0] || null;
-  if (!vehicle?.id) return;
-
-  const analysis = await _getVehicleAnalysis(vehicle.id);
-  const ownerId = analysis?.vehicle?.owner_id ? String(analysis.vehicle.owner_id) : '';
-  if (!ownerId || ownerId === String(selectedClient.id)) return;
-
-  const ownerName = analysis?.owner?.name || analysis?.vehicle?.owner_name || 'المالك';
-  warnEl.textContent = `⚠️ هذه المركبة تخص العميل (${ownerName})`;
-  warnEl.classList.add('is-visible');
-}
-
-async function refreshVehicleWarnings() {
-  const rows = [...document.querySelectorAll('#receiptTableBody tr')]
-    .filter(row => !row.classList.contains(SEPARATOR_CLASS));
-  await Promise.all(rows.map(row => _onVehicleCrossOwnerWarning(row)));
+async function _getVehicleAnalysis(vehicleId) { return null; }
+async function _onVehicleCrossOwnerWarning(row) { return; }
+async function refreshVehicleWarnings() { return; }
 }
 
 // ─── OFFICE VALIDATION ────────────────────────────────────────────────────────
@@ -2382,148 +2256,30 @@ async function _onOfficeValidation(input) {
 
 // ─── AUTO VEHICLE SEPARATOR RECONCILIATION ────────────────────────────────────
 
-function groupDataRowsStably(dataRows) {
-  const order = [];
-  const groups = {}; // carValue -> array of rows
-  
-  for (const row of dataRows) {
-    const carVal = row.carValue;
-    if (!groups[carVal]) {
-      groups[carVal] = [];
-      order.push(carVal);
-    }
-    groups[carVal].push(row);
-  }
-  
-  const sorted = [];
-  for (const carVal of order) {
-    sorted.push(...groups[carVal]);
-  }
-  
-  return sorted;
-}
-
+function groupDataRowsStably(dataRows) { return [...(dataRows || [])]; }
 function reconcileVehicleSeparators() {
   const tbody = document.getElementById('receiptTableBody');
   if (!tbody) return;
-
+  // Single vehicle per receipt: remove auto-generated vehicle separators only, preserve manual ones as notes.
+  const autoSeps = tbody.querySelectorAll(`tr.${SEPARATOR_CLASS}[data-auto="1"]`);
+  autoSeps.forEach(el => el.remove());
+  calculateTotals();
+  // Re-append path kept for compatibility; manual separators remain as-is.
   const rows = [...tbody.querySelectorAll('tr')];
-  
-  // Step 1: Parse rows into sections separated by manual separators
-  const sections = [];
-  let currentSection = [];
-
-  for (const tr of rows) {
-    if (tr.id === 'receiptFillArrowRow') continue;
-
-    if (tr.classList.contains(SEPARATOR_CLASS)) {
-      const isAuto = tr.dataset.auto === '1';
-      const vehicleName = tr.querySelector('.separator-vehicle-name')?.value || '';
-      const subtotal = tr.querySelector('.separator-subtotal')?.textContent || '0.00';
-      const notes = tr.querySelector('.separator-notes')?.value || '';
-
-      if (isAuto) {
-        // Automatically delete old auto-generated separators
-        tr.remove();
-      } else {
-        // Manual separator acts as a boundary!
-        sections.push({
-          type: 'data-section',
-          rows: currentSection
-        });
-        currentSection = [];
-        
-        // Push the manual separator itself
-        sections.push({
-          type: 'separator-manual',
-          element: tr,
-          vehicleName,
-          subtotal,
-          notes
-        });
-      }
-    } else {
-      // Data row
-      const carValue = tr.querySelector('.receipt-car')?.value || '';
-      currentSection.push({
-        type: 'data',
-        element: tr,
-        carValue: carValue.trim()
-      });
+  // Normalize any legacy vehicleName still stored in separators — not used anymore.
+  rows.forEach(tr => {
+    if (tr.classList.contains(SEPARATOR_CLASS) && tr.dataset.auto !== '1') {
+      const vInput = tr.querySelector('.separator-vehicle-name');
+      if (vInput) vInput.remove();
     }
-  }
-  
-  // Push the final section
-  sections.push({
-    type: 'data-section',
-    rows: currentSection
   });
-
-  // Step 2: For each data-section, perform stable grouping
-  const finalSequence = [];
-
-  for (const sec of sections) {
-    if (sec.type === 'separator-manual') {
-      finalSequence.push(sec);
-    } else {
-      // It is a data-section. Let's group its data rows stably!
-      const groupedRows = groupDataRowsStably(sec.rows);
-      
-      // Now, let's insert auto-separators between different vehicles in this section!
-      let lastVehicle = '';
-      for (const current of groupedRows) {
-        const currentVehicle = current.carValue;
-
-        // Check if we need to insert an auto separator
-        if (
-          lastVehicle !== '' &&
-          currentVehicle !== '' &&
-          currentVehicle !== lastVehicle
-        ) {
-          const lastAdded = finalSequence[finalSequence.length - 1];
-          if (lastAdded && lastAdded.type !== 'separator-manual' && lastAdded.type !== 'separator-auto') {
-            // Calculate the subtotal of the previous group
-            let subtotal = 0;
-            for (let j = finalSequence.length - 1; j >= 0; j--) {
-              const fs = finalSequence[j];
-              if (fs.type === 'separator-manual' || fs.type === 'separator-auto') {
-                break;
-              }
-              subtotal += parseFloat(fs.element.querySelector('.receipt-net')?.value) || 0;
-            }
-
-            finalSequence.push({
-              type: 'separator-auto',
-              vehicleName: lastVehicle,
-              subtotal: Money.fmt(subtotal),
-              notes: ''
-            });
-          }
-        }
-
-        finalSequence.push(current);
-        if (currentVehicle !== '') {
-          lastVehicle = currentVehicle;
-        }
-      }
-    }
-  }
-
-  // Clear tbody completely (except arrow row)
+  // Ensure arrow row stays last if present
   const arrowRow = document.getElementById('receiptFillArrowRow');
-  while (tbody.firstChild) {
-    tbody.removeChild(tbody.firstChild);
-  }
-
-  if (arrowRow) {
-    tbody.appendChild(arrowRow);
-  }
-
-  // Re-append items in the final sequence
-  for (const item of finalSequence) {
-    if (item.type === 'separator-manual') {
-      tbody.appendChild(item.element);
-    } else if (item.type === 'separator-auto') {
+  if (arrowRow && arrowRow.parentElement !== tbody) tbody.appendChild(arrowRow);
+  // Clear tbody completely (except arrow row) — legacy path disabled for single-vehicle receipts
+  // Re-append items in the final sequence (no vehicle grouping)
+  if (false) {
+    const dummyAuto = () => {
       const sepRow = document.createElement('tr');
       sepRow.className = `${SEPARATOR_CLASS} table-sep-row`;
       sepRow.dataset.auto = '1'; // Mark as auto-generated
@@ -2546,32 +2302,51 @@ async function collectReceiptRows() {
   const owners = await OwnersModule.getAllOwners();
   let driverIndex = null; // lazy [{ rec, trimmed, norm }] — loaded from the drivers store on first non-empty pick; quick-created drivers are appended so repeated names prompt once
 
+  // Single vehicle per receipt: resolve once from main receipt header (clientInput → رقم المركبة)
+  const headerClient = _selectedClient();
+  if (!headerClient) {
+    throw new Error('يجب اختيار العميل أولاً');
+  }
+  let headerClientOwner = owners.find(o => o.id === headerClient.id);
+  if (!headerClientOwner && headerClient) {
+    headerClientOwner = { id: headerClient.id, name: headerClient.name };
+  }
+  const headerPlate = normalizeOptionalString(headerClient.name || String(headerClient.label || '').trim());
+  if (!headerPlate) throw new Error('رقم المركبة مطلوب');
+  const headerVehicle = await VehiclesModule.resolveVehicle(headerPlate, headerClientOwner);
+  if (!headerVehicle?.owner_id) {
+    throw new Error('يجب أن تكون كل مركبة مرتبطة بمالك مركبة مسجل');
+  }
+  let headerVehicleOwner = await OwnersModule.getOwnerById(String(headerVehicle.owner_id));
+  if (!headerVehicleOwner && headerClientOwner) {
+    headerVehicleOwner = headerClientOwner;
+    try {
+      await DBProvider.update('vehicles', headerVehicle.id, {
+        owner_id: String(headerClientOwner.id),
+        owner_name: headerClientOwner.name || null,
+      });
+    } catch (_) {}
+  }
+  if (!headerVehicleOwner) {
+    throw new Error('مالك المركبة غير موجود أو تم حذفه');
+  }
+  const headerFinalOwner = headerVehicleOwner;
+  const headerVehicleFinal = headerVehicle;
+
   for (const row of rows) {
     if (row.id === 'receiptFillArrowRow') continue;
 
     if (row.classList.contains(SEPARATOR_CLASS)) {
-      const vehicleName = normalizeOptionalString(row.querySelector('.separator-vehicle-name')?.value);
       const subtotal    = parseFloat(row.querySelector('.separator-subtotal')?.textContent) || 0;
       const notes       = normalizeOptionalString(row.querySelector('.separator-notes')?.value);
       const isAuto      = row.dataset.auto === '1';
-      receiptRows.push({ _type: 'separator', vehicleName, subtotal, notes, isAuto });
+      receiptRows.push({ _type: 'separator', vehicleName: null, subtotal, notes, isAuto });
       continue;
     }
 
-    const plate = normalizeOptionalString(_field(row, 'receipt-car'));
-    // Owner comes from clientInput (top of form), not from each row
-    const client = _selectedClient();
-    if (!client) {
-      throw new Error('يجب اختيار العميل أولاً');
-    }
-    let clientOwner = owners.find(o => o.id === client.id);
-    if (!clientOwner && client) {
-      clientOwner = { id: client.id, name: client.name };
-    }
-    const vehicle = await VehiclesModule.resolveVehicle( plate, clientOwner);
-    if (!vehicle?.owner_id) {
-      throw new Error('يجب أن تكون كل مركبة مرتبطة بمالك مركبة مسجل');
-    }
+    // All data rows auto-belong to the main receipt vehicle — no per-row vehicle input.
+    const vehicle = headerVehicleFinal;
+    const finalOwner = headerFinalOwner;
     // Driver comes from THIS ROW's autocomplete input (Receipt Row → Driver),
     // never from the vehicle. The input holds the driver NAME; the authoritative
     // id is resolved here from the drivers store (two-tier: exact trimmed name,
@@ -2598,24 +2373,6 @@ async function collectReceiptRows() {
       rowDriverId   = String(hit.id);
       rowDriverName = hit.name || null;
     }
-    let vehicleOwner = await OwnersModule.getOwnerById(String(vehicle.owner_id));
-    if (!vehicleOwner) {
-
-    }
-    if (!vehicleOwner && clientOwner) {
-      vehicleOwner = clientOwner;
-      try {
-        await DBProvider.update('vehicles', vehicle.id, {
-          owner_id: String(clientOwner.id),
-          owner_name: clientOwner.name || null,
-        });
-      } catch (_) {}
-    }
-    if (!vehicleOwner) {
-      throw new Error('مالك المركبة غير موجود أو تم حذفه');
-    }
-    const finalOwner = vehicleOwner;
-
     receiptRows.push({
       _type        : 'data',
       // Existing edit rows retain their immutable lifecycle ID; new form rows
@@ -2660,6 +2417,8 @@ async function collectRawData() {
   const client = _selectedClient();
   const companyName     = document.getElementById('companyName')?.value;
   const companyPhone    = document.getElementById('companyPhone')?.value;
+  const rows = await collectReceiptRows();
+  const firstDataRow = rows.find(r => r._type !== 'separator') || null;
   return {
     id               : ReceiptState.editingReceiptId || undefined,
     receipt_date     : (receiptDateInput || '').trim(),
@@ -2670,7 +2429,8 @@ async function collectRawData() {
     company_name     : normalizeOptionalString(companyName),
     company_phone    : normalizeOptionalString(companyPhone),
     total            : parseFloat(document.getElementById('totalAmount')?.textContent) || 0,
-    rows             : await collectReceiptRows(),
+    vehicle_id       : firstDataRow?.vehicle_id || null,
+    rows,
   };
 }
 
@@ -2749,25 +2509,15 @@ async function validateBeforeSave(rawData) {
     return false;
   }
 
-  const invalidVehicles = rawData.rows
-    .filter(r => r._type !== 'separator' && !r.vehicle_id);
-  if (invalidVehicles.length > 0) {
-    alert('⚠️ يجب اختيار مركبة مسجلة من القائمة لكل صف.');
-    return false;
-  }
-
-  const invalidOwners = rawData.rows
-    .filter(r => r._type !== 'separator' && !r.owner_id);
-  if (invalidOwners.length > 0) {
-    alert('⚠️ يجب اختيار رقم المركبة من القائمة لكل صف.');
-    return false;
-  }
-
-  const invalidVehicleOwners = rawData.rows
-    .filter(r => r._type !== 'separator' && (!r.owner_id || !r.vehicle_id));
-  if (invalidVehicleOwners.length > 0) {
-    alert('⚠️ يجب أن تكون كل مركبة مرتبطة بمالك مركبة مسجل.');
-    return false;
+  // Single vehicle per receipt: all rows already auto-assigned from main form vehicle.
+  // No per-row vehicle selection exists, so per-row vehicle_id/owner_id checks are obsolete.
+  // Keep a minimal guard that main receipt vehicle resolved (client_id already checked).
+  if (!rawData.vehicle_id) {
+    const mainClient = _selectedClient();
+    if (!mainClient || !rawData.client_id) {
+      alert('⚠️ يجب اختيار رقم المركبة من القائمة.');
+      return false;
+    }
   }
 
   return true;
@@ -2923,14 +2673,11 @@ function printReceipt() {
     if (row.id === 'receiptFillArrowRow') return;
 
     if (row.classList.contains(SEPARATOR_CLASS)) {
-      // صف المركبة / الملاحظات
-      const vehicleName = row.querySelector('.separator-vehicle-name')?.value || '';
       const subtotal    = row.querySelector('.separator-subtotal')?.textContent || '0.00';
       const notes       = row.querySelector('.separator-notes')?.value || '';
       tableBodyHTML += `<tr style="background:#fff7ed;">
         <td colspan="${printCols.length}" style="padding:4px 8px;border:1px solid #000;font-size:8pt;">
-          <strong style="color:#c2410c;">🔄 رقم المركبة: ${vehicleName}</strong>
-          &nbsp;&nbsp; إجمالي: <strong>${subtotal}</strong>
+          <strong style="color:#c2410c;">إجمالي ما سبق:</strong> <strong>${subtotal}</strong>
           ${notes ? `&nbsp;&nbsp; ملاحظات: ${notes}` : ''}
         </td>
       </tr>`;
@@ -3150,8 +2897,6 @@ async function loadReceiptForEdit(receiptData) {
     setF('receipt-data',          rowData.driver_id ? (driverNames.get(rowData.driver_id) || '') : '');
     const driverInput = tr.querySelector('.receipt-data');
     if (driverInput && rowData.driver_id != null) driverInput.dataset.driverId = String(rowData.driver_id);
-    // receipt-owner removed from table
-    setF('receipt-car',           ui.car);
     setF('receipt-weight',        ui.weight);
     // Retain a previously persisted value without exposing or calculating with it.
     if ('weight2' in rowData) tr.dataset.weight2 = JSON.stringify(rowData.weight2 ?? null);
@@ -3191,25 +2936,7 @@ async function loadReceiptForEdit(receiptData) {
   if (typeof showPage === 'function') showPage('receipt');
 }
 
-// ── Feature 2: مزامنة رقم المركبة في الـ separator التالي مباشرة ──────────────
-function _syncNextSeparatorVehicle(changedRow) {
-  if (!changedRow || changedRow.classList.contains(SEPARATOR_CLASS)) return;
-  const tbody = document.getElementById('receiptTableBody');
-  if (!tbody) return;
-  const allRows = [...tbody.querySelectorAll('tr')].filter(r => r.id !== 'receiptFillArrowRow');
-  const idx = allRows.indexOf(changedRow);
-  if (idx === -1) return;
-  // ابحث عن السيباريتر الأول مباشرة بعد هذا الصف
-  for (let i = idx + 1; i < allRows.length; i++) {
-    if (allRows[i].classList.contains(SEPARATOR_CLASS)) {
-      const sepInput = allRows[i].querySelector('.separator-vehicle-name');
-      if (sepInput) sepInput.value = changedRow.querySelector('.receipt-car')?.value || '';
-      break;
-    }
-    // إذا وجد صف بيانات آخر قبل السيباريتر — هذا الصف ليس الأخير قبله، توقف
-    if (!allRows[i].classList.contains(SEPARATOR_CLASS)) break;
-  }
-}
+// _syncNextSeparatorVehicle removed — single vehicle per receipt, no per-row vehicle sync.
 
 // ─── DELEGATED EVENT BINDING ──────────────────────────────────────────────────
 
@@ -3218,12 +2945,6 @@ function attachPageListeners() {
   document.addEventListener('change', function (e) {
     if (e.target.id === 'clientInput') {
       _onClientChange(e.target);
-      return;
-    }
-    if (e.target.classList.contains('receipt-car')) {
-      const changedRow = e.target.closest('tr');
-      _onVehicleCrossOwnerWarning(changedRow);
-      _syncNextSeparatorVehicle(changedRow);
       return;
     }
     if (e.target.classList.contains('receipt-office')) {
@@ -3236,10 +2957,6 @@ function attachPageListeners() {
   document.addEventListener('input', function (e) {
     if (e.target.id === 'clientInput') {
       _onClientChange(e.target);
-      return;
-    }
-    if (e.target.classList.contains('receipt-car')) {
-      _syncNextSeparatorVehicle(e.target.closest('tr'));
       return;
     }
   });
@@ -3345,13 +3062,12 @@ function _handleReceiptExcelExport() {
     return;
   }
 
-  // Build row objects from DOM inputs — consistent with COL_DEFS keys
+  // Build row objects from DOM inputs — consistent with COL_DEFS keys (no per-row vehicle)
   const rows = trs.map(tr => ({
     _type:        'data',
     kartano:       tr.querySelector('.receipt-kartano')?.value       ?? '',
     date:          tr.querySelector('.receipt-date')?.value          ?? '',
     data:          _receiptRowDriverName(tr), // driver autocomplete: export display name, never the id
-    car:           tr.querySelector('.receipt-car')?.value           ?? '',
     weight:        tr.querySelector('.receipt-weight')?.value ?? '',
     deficit:       tr.querySelector('.receipt-deficit')?.value ?? '',
     office:        tr.querySelector('.receipt-office')?.value        ?? '',
@@ -3424,7 +3140,6 @@ function _handleReceiptExcelImport() {
         setVal('receipt-date',          rowData.date         ?? '');
         // Driver NOT restored from Excel (D4): no name→id matching is allowed;
         // the row's driver autocomplete stays empty (driver_id = null).
-        setVal('receipt-car',           rowData.car          ?? '');
         setVal('receipt-weight',        rowData.weight);
         setVal('receipt-deficit',       rowData.deficit);
         setVal('receipt-office',        rowData.office       ?? '');

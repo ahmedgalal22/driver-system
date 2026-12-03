@@ -16,7 +16,7 @@ const cols = new Function(`${columnsText}; return COL_DEFS;`)();
 const formCols = cols.filter(c => !c.noForm);
 const financialKeys = ['weight','deficit','noloon','ohda','officeAmount','sarf','add','discount','net'];
 assert.deepEqual(formCols.filter(c => financialKeys.includes(c.key)).map(c => c.key), financialKeys);
-const expected = ['رقم الكارتة','التاريخ','اسم السائق','رقم المركبة','الوزن','عجز','اسم المكتب','التحميل','الجهة','النوع','نولون','عهدة','مكتب','الصرف','إضافة','خصم','الصافي','إجراءات'];
+const expected = ['رقم الكارتة','التاريخ','اسم السائق','الوزن','عجز','اسم المكتب','التحميل','الجهة','النوع','نولون','عهدة','مكتب','الصرف','إضافة','خصم','الصافي','إجراءات'];
 assert.deepEqual(formCols.map(c => c.label), expected);
 assert(!cols.some(c => c.key === 'weight2' || c.key === 'weightTotal'));
 assert.match(src, /<label[^>]*>رقم المركبة<\/label>\s*<div class="relative">\s*<input id="clientInput"/);
