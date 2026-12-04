@@ -6,8 +6,6 @@
 
 import { Money } from './money.js';
 import { printHTML, buildPrintDocument } from './printEngine.js';
-import { ReceiptRepository } from './services/receiptRepository.js';
-import { ReceiptReadRepository } from './services/receiptReadRepository.js';
 import { DashboardRepository } from './services/dashboardRepository.js';
 import { DateUtils } from './dateUtils.js';
 
@@ -67,31 +65,6 @@ function _setQuickFilterRange(rangeType) {
     STATE.to = '';
   }
   STATE.quickRange = rangeType;
-}
-
-// ─── AGGREGATE CALCULATIONS (DETERMINISTIC & MEMORIZED) ──────────────────────
-
-// ── Read-side ReceiptRow projection (normalized Receipt/ReceiptRow) ──
-// Persisted receipt HEADERS (receipts store) no longer carry row entities;
-// rows live in the separate receipt_rows store. They are fetched once per
-// refresh through the frozen ReceiptReadRepository and projected in-memory,
-// keyed by receipt id — mirroring the allReceipts.js projection pattern.
-// Rows are NEVER attached onto receipt header objects — there is no embedded
-// receipt.rows anywhere in this module.
-async function _loadReceiptRowsProjection(receipts) {
-  const projection = new Map();
-  await Promise.all((receipts || []).map(async (rec) => {
-    const key = String(rec?.id ?? '');
-    if (!key) { projection.set(key, []); return; }
-    try {
-      const rows = await ReceiptReadRepository.getReceiptRowsByReceipt(rec.id);
-      projection.set(key, rows || []);
-    } catch (err) {
-      console.warn('[dashboard] row projection failed for receipt', key, err);
-      projection.set(key, []);
-    }
-  }));
-  return projection;
 }
 
 // ─── PRIMARY CAPITAL TREASURY STORAGE LAYER ──────────────────────────────────
@@ -276,87 +249,6 @@ function _injectIsolatedStyles() {
       background-color: #3730a3 !important;
       box-shadow: 0 4px 6px rgba(79, 70, 229, 0.15) !important;
     }
-
-    /* Statistics Responsive Grid */
-    .dashboard-grid {
-      display: grid !important;
-      grid-template-columns: repeat(5, 1fr) !important;
-      gap: 1rem !important;
-      width: 100% !important;
-    }
-
-    @media (max-width: 1280px) {
-      .dashboard-grid {
-        grid-template-columns: repeat(3, 1fr) !important;
-      }
-    }
-
-    @media (max-width: 768px) {
-      .dashboard-grid {
-        grid-template-columns: repeat(2, 1fr) !important;
-      }
-    }
-
-    @media (max-width: 480px) {
-      .dashboard-grid {
-        grid-template-columns: 1fr !important;
-      }
-    }
-
-    /* Single Statistics Card with animated hover */
-    .dashboard-stat-card {
-      position: relative !important;
-      border-radius: 1rem !important;
-      padding: 1.25rem !important;
-      color: #ffffff !important;
-      box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1) !important;
-      border: 1px solid rgba(255, 255, 255, 0.15) !important;
-      transform: translateY(0) !important;
-      transition: transform 0.25s ease, box-shadow 0.25s ease !important;
-      display: flex !important;
-      flex-direction: column !important;
-      justify-content: space-between !important;
-      min-height: 125px !important;
-    }
-
-    .dashboard-stat-card:hover {
-      transform: translateY(-4px) !important;
-      box-shadow: 0 10px 15px -3px rgba(0,0,0,0.15) !important;
-    }
-
-    .dashboard-stat-title {
-      font-size: 0.75rem !important;
-      font-weight: 700 !important;
-      color: rgba(255, 255, 255, 0.88) !important;
-      margin: 0 0 0.5rem 0 !important;
-    }
-
-    .dashboard-stat-value {
-      font-size: 1.625rem !important;
-      font-weight: 800 !important;
-      color: #ffffff !important;
-      margin: 0 !important;
-      line-height: 1.25 !important;
-      font-variant-numeric: tabular-nums !important;
-      direction: ltr !important;
-      unicode-bidi: embed !important;
-      text-align: right !important;
-    }
-
-    .dashboard-stat-value span {
-      font-size: 0.75rem !important;
-      font-weight: 600 !important;
-      margin-right: 3px !important;
-    }
-
-    .dashboard-stat-desc {
-      font-size: 0.6875rem !important;
-      color: rgba(255, 255, 255, 0.7) !important;
-      margin: 0.5rem 0 0 0 !important;
-    }
-
-    /* Gradient colors for summary cards */
-    .dashboard-stat-teal    { background: linear-gradient(135deg, #0d9488, #115e59) !important; }
 
     /* Capital treasury independent section container */
     .dashboard-capital-box {
@@ -781,12 +673,7 @@ function _renderShell() {
         </div>
       </div>
 
-      <!-- Section 2: Statistics Cards Grid -->
-      <div id="dashboardStatsGrid" class="dashboard-grid">
-        <!-- Dynamic Cards Inserted Here -->
-      </div>
-
-      <!-- Section 3: Capital Treasury Section -->
+      <!-- Section 2: Capital Treasury Section -->
       <div class="dashboard-capital-box">
         <!-- Collapsible Header -->
         <div id="capitalHeader" class="dashboard-capital-header">
@@ -887,63 +774,7 @@ function _renderShell() {
 }
 
 async function _refreshDashboard() {
-  // 1. Read raw tables via repositories
-  const allReceipts = await ReceiptRepository.getAll();
-
-  // 2. Filter datasets based on selected dates with defense guards
-  const activeReceipts = (allReceipts || []).filter(r => {
-    if (!r || r.deleted_at !== null) return false;
-    const d = String(r.receipt_date || '').split('T')[0];
-    if (STATE.from && d < STATE.from) return false;
-    if (STATE.to && d > STATE.to) return false;
-    return true;
-  });
-
-  // ─── ROW PROJECTION (normalized ReceiptRow reads) ────────────────
-  // receipt_rows are fetched once via the frozen ReceiptReadRepository and
-  // projected by receipt id; header objects never carry embedded rows.
-  const receiptRowsProjection = await _loadReceiptRowsProjection(activeReceipts);
-
-  // ─── CALCULATE STATISTICS ──────────────────────────────────────────────────
-
-  // "إجمالي المكتب" — Sum of officeAmount from active receipts within selected period
-  let totalOfficeCents = 0;
-  for (const r of activeReceipts) {
-    if (r) {
-      const rows = receiptRowsProjection.get(String(r.id)) || [];
-      for (const row of rows) {
-        if (!row) continue; // separators are UI-local — never persisted in receipt_rows
-        // officeAmount is persisted in integer cents on each ReceiptRow.
-        totalOfficeCents += Number(row.officeAmount) || 0;
-      }
-    }
-  }
-  const totalOfficeVal = Money.toDecimal(totalOfficeCents);
-
-  // ─── RENDER STATISTICS CARDS ────────────────────────────────────────────────
-
-  _renderSummaryCards(totalOfficeVal);
   await _renderCapitalTreasury();
-}
-
-function _renderSummaryCards(office) {
-  const container = document.getElementById('dashboardStatsGrid');
-  if (!container) return;
-
-  const fmt = (v) => Money.fmt(v);
-
-  const cardHtml = (title, value, description, gradientClass) => `
-    <div class="dashboard-stat-card ${gradientClass}">
-      <div>
-        <p class="dashboard-stat-title">${_esc(title)}</p>
-        <p class="dashboard-stat-value">${fmt(value)} <span>ج.م</span></p>
-      </div>
-      <p class="dashboard-stat-desc">${_esc(description)}</p>
-    </div>`;
-
-  container.innerHTML = `
-    ${cardHtml('إجمالي المكتب', office, 'نسبة عمولة المكتب المحصلة من الكارتات', 'dashboard-stat-teal')}
-  `;
 }
 
 async function _renderCapitalTreasury() {
