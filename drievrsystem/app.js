@@ -212,9 +212,6 @@ boot();
 
 // ─────────────────────────────────────────────────────────────────────────────
 // BACKUP SYSTEM — SQLite export/import
-const BACKUP_DATE_KEY = 'karta_last_backup_date';
-const BACKUP_REMINDER_DISMISSED_KEY = 'karta_backup_reminder_dismissed';
-const BACKUP_REMINDER_DAYS = 7;
 const _backupOperationGuard = createExclusiveOperationGuard();
 
 function _setBackupControlsDisabled(disabled) {
@@ -267,9 +264,6 @@ async function _exportFullBackup() {
     const backup=await res.json();
     const json=JSON.stringify(backup);
     const filename=_downloadBackup(json);
-    localStorage.setItem(BACKUP_DATE_KEY, DateUtils.toLocalDateTime(new Date()));
-    localStorage.removeItem(BACKUP_REMINDER_DISMISSED_KEY);
-    _hideBackupReminder();
     alert(`✅ تم تجهيز النسخة الاحتياطية للتنزيل\n${filename}\n\nتأكد من اكتمال تنزيل المتصفح قبل المتابعة.`);
   } catch (err) {
     console.error('[Backup] Export failed:', err);
@@ -357,40 +351,10 @@ async function _importFullBackup() {
   });
   try { input.click(); } catch (err) { input.remove(); _endBackupOperation(); throw err; }
 }
-function _checkBackupReminder() {
-  const banner = document.getElementById('backupReminderBanner');
-  if (!banner) return;
-  const lastBackup = localStorage.getItem(BACKUP_DATE_KEY);
-  const dismissed = localStorage.getItem(BACKUP_REMINDER_DISMISSED_KEY);
-  if (dismissed) {
-    const dismissedDate = new Date(dismissed);
-    const now = new Date();
-    if (now.toDateString() === dismissedDate.toDateString()) return;
-  }
-  let shouldShow = false;
-  const dateDisplay = document.getElementById('lastBackupDateDisplay');
-  if (!lastBackup) {
-    shouldShow = true;
-    if (dateDisplay) dateDisplay.textContent = 'لم يتم إنشاء نسخة بعد';
-  } else {
-    const lastDate = new Date(lastBackup);
-    const daysSince = Math.floor((Date.now() - lastDate.getTime()) / (1000 * 60 * 60 * 24));
-    if (daysSince >= BACKUP_REMINDER_DAYS) shouldShow = true;
-    if (dateDisplay) dateDisplay.textContent = lastDate.toLocaleDateString('ar-EG', {year:'numeric',month:'long',day:'numeric'});
-  }
-  if (shouldShow) { banner.classList.remove('hidden'); banner.style.display = 'flex'; }
-}
-function _hideBackupReminder() {
-  const banner = document.getElementById('backupReminderBanner');
-  if (banner) { banner.classList.add('hidden'); banner.style.display = 'none'; }
-}
 function _initBackupSystem() {
   const exportBtn = document.getElementById('exportBackupBtn');
   const importBtn = document.getElementById('importBackupBtn');
-  const dismissBtn = document.getElementById('dismissBackupReminder');
   if (exportBtn && !exportBtn.dataset.bound) { exportBtn.dataset.bound = '1'; exportBtn.addEventListener('click', _exportFullBackup); }
   if (importBtn && !importBtn.dataset.bound) { importBtn.dataset.bound = '1'; importBtn.addEventListener('click', _importFullBackup); }
-  if (dismissBtn && !dismissBtn.dataset.bound) { dismissBtn.dataset.bound = '1'; dismissBtn.addEventListener('click', () => { localStorage.setItem(BACKUP_REMINDER_DISMISSED_KEY, DateUtils.nowLocal()); _hideBackupReminder(); }); }
-  setTimeout(_checkBackupReminder, 2000);
 }
 if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', () => setTimeout(_initBackupSystem, 500)); } else { setTimeout(_initBackupSystem, 500); }
