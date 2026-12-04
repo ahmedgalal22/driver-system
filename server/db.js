@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'fs';
 import path from 'path';
-import { DB_PATH, DATA_DIR, TMP_DB_PATH, ROLLBACK_DB_PATH, RESTORE_MARKER_PATH } from './config.js';
+import { DB_PATH, DATA_DIR, TMP_DB_PATH, ROLLBACK_DB_PATH, RESTORE_MARKER_PATH, isDriveAvailable, getDataDirDriveErrorMessage } from './config.js';
 import { normalizeRecordForStore } from './utils/normalize.js';
 import { quoteId, quoteTable, quoteColumn, validateColumn } from './utils/sql.js';
 
@@ -22,7 +22,15 @@ const CHILD_FIRST = [
 const PARENT_FIRST = [...CHILD_FIRST].reverse();
 
 function ensureDataDir(){
-  fs.mkdirSync(DATA_DIR, {recursive:true});
+  if (!isDriveAvailable(DATA_DIR)) {
+    throw new Error(getDataDirDriveErrorMessage(DATA_DIR));
+  }
+  try {
+    fs.mkdirSync(DATA_DIR, {recursive:true});
+  } catch (e) {
+    const base = e && e.message ? e.message : String(e);
+    throw new Error(`Failed to create Karta data directory "${DATA_DIR}": ${base}. ${getDataDirDriveErrorMessage(DATA_DIR)}`);
+  }
 }
 
 function isIncompatibleSchema(conn){

@@ -1,10 +1,18 @@
 import { createApp } from './app.js';
-import { PORT, EXPECTED_ORIGIN, DATA_DIR, isProductionSecureCookieEnabled as _isSecureEnabled } from './config.js';
+import { PORT, EXPECTED_ORIGIN, DATA_DIR, isDriveAvailable, getDataDirDriveErrorMessage, isProductionSecureCookieEnabled as _isSecureEnabled } from './config.js';
 import { shouldWarnAboutInsecureProductionCookie } from './auth/store.js';
 import { getDB } from './db.js';
 import { performStartupRecovery as performBackupRecovery } from './routes/backup.js';
 import { isRestoreInProgress } from './middleware/restoreGuard.js';
 import fs from 'fs';
+
+// Early drive availability check — fail fast with clear guidance before any fallback
+if (!isDriveAvailable(DATA_DIR)) {
+  console.error('[startup] ' + getDataDirDriveErrorMessage(DATA_DIR));
+  console.error(`[startup] DATA_DIR=${DATA_DIR}`);
+  console.error('[startup] Fix: set KARTA_DATA_DIR to an available drive, e.g. in PowerShell: $env:KARTA_DATA_DIR="E:\\Karta" or $env:KARTA_DATA_DIR="G:\\Karta" then run npm start again.');
+  process.exit(1);
+}
 
 // Startup recovery: verify marker states before listening
 try{
@@ -17,7 +25,13 @@ try{
     console.error('[startup] restore marker still pending after recovery — service will serve 503 for business routes until manual recovery (see docs/recovery.md)');
   }
 }catch(e){
-  console.error('[startup] recovery check failed:', e.message);
+  const msg = e && e.message ? e.message : String(e);
+  console.error('[startup] recovery check failed:', msg);
+  if (msg.includes('KARTA_DATA_DIR') || msg.includes('is unavailable') || msg.includes('Failed to create Karta data directory')) {
+    console.error(`[startup] DATA_DIR=${DATA_DIR} — ${msg}`);
+    console.error('[startup] Fix: set KARTA_DATA_DIR to an available drive, e.g. in PowerShell: $env:KARTA_DATA_DIR="E:\\Karta" or $env:KARTA_DATA_DIR="G:\\Karta"');
+    process.exit(1);
+  }
 }
 
 // Secure cookie production check: warn if production without Secure flag
