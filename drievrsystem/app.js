@@ -1,0 +1,396 @@
+/**
+ * app.js — bootstrap, routing, initialization
+ */
+
+import { AuthModule }  from './auth.js';
+import { initReceiptPage } from './receipts.js';
+import { initAllReceiptsPage } from './allReceipts.js';
+import { attachOwnersPageListeners, loadOwners } from './entities.js';
+import { OfficesModule, attachOfficesPageListeners, initOfficesPage, loadOffices } from './offices.js';
+import { initHomePage } from './home.js';
+import { initSidebarLayout } from './sidebarLayout.js';
+import { initDashboardPage } from './dashboard.js';
+import { initLoadPricesPage, loadLoadPrices } from './loadPrices.js';
+import { DateUtils } from './dateUtils.js';
+import {
+  createExclusiveOperationGuard,
+  BackupRestoreError,
+} from './services/backupService.js';
+
+const LAST_PAGE_KEY = 'financial_last_page';
+const LAST_PAGE_CTX_KEY = 'financial_last_page_ctx';
+const PAGE_MAP = {
+  homePage: 'homePage',
+  dashboardPage: 'dashboardPage',
+  receipt: 'receiptPage',
+  allReceipts: 'allReceiptsPage',
+  ownersPage: 'ownersPage',
+  ownerDetailsPage: 'ownerDetailsPage',
+  driverDetailsPage: 'driverDetailsPage',
+  officesPage: 'officesPage',
+  officeDetailsPage: 'officeDetailsPage',
+  loadPrices: 'loadPricesPage',
+};
+const PAGE_KEY_NORMALIZE = {
+  homePage: 'homePage',
+  dashboardPage: 'dashboardPage',
+  receipt: 'receipt',
+  receiptPage: 'receipt',
+  allReceipts: 'allReceipts',
+  allReceiptsPage: 'allReceipts',
+  ownersPage: 'ownersPage',
+  ownerDetailsPage: 'ownerDetailsPage',
+  driverDetailsPage: 'driverDetailsPage',
+  officesPage: 'officesPage',
+  officeDetailsPage: 'officeDetailsPage',
+  loadPrices: 'loadPrices',
+};
+
+function _readLastPage() {
+  return sessionStorage.getItem(LAST_PAGE_KEY);
+}
+
+function _writeLastPage(pageId) {
+  if (!pageId) return;
+  sessionStorage.setItem(LAST_PAGE_KEY, pageId);
+}
+
+function _readLastPageContext() {
+  const raw = sessionStorage.getItem(LAST_PAGE_CTX_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function _resolvePageElement(pageName) {
+  // allow passing direct section id (e.g. "ownersPage")
+  const direct = document.getElementById(pageName);
+  if (direct) return direct;
+  return document.getElementById(PAGE_MAP[pageName]);
+}
+
+function _resolvePageKey(pageName, targetId) {
+  if (PAGE_KEY_NORMALIZE[pageName]) return PAGE_KEY_NORMALIZE[pageName];
+  if (PAGE_KEY_NORMALIZE[targetId]) return PAGE_KEY_NORMALIZE[targetId];
+  if (PAGE_MAP[pageName]) return pageName;
+  if (PAGE_MAP[targetId]) return targetId;
+  return pageName || targetId || '';
+}
+
+async function showPage(pageName) {
+  const pages = document.querySelectorAll('.page');
+  pages.forEach(p => p.classList.add('hidden'));
+
+  const target = _resolvePageElement(pageName);
+  if (target) {
+    target.classList.remove('hidden');
+  }
+
+  const targetId = target?.id || '';
+  const pageKey = _resolvePageKey(pageName, targetId);
+  _writeLastPage(pageKey);
+
+  // ── Sidebar active state ──
+  document.querySelectorAll('#sidebar .sidebar-link').forEach(link => {
+    const lp = link.dataset.page;
+    link.classList.toggle('active', lp === pageKey || lp === targetId);
+  });
+
+  if (pageName === 'ownersPage' || targetId === 'ownersPage') {
+    await loadOwners();
+  }
+  if (pageName === 'officesPage' || targetId === 'officesPage') {
+    await loadOffices();
+  }
+  if (pageName === 'allReceipts' || targetId === 'allReceiptsPage') {
+    await initAllReceiptsPage();
+  }
+  if (pageName === 'loadPrices' || targetId === 'loadPricesPage') {
+    await loadLoadPrices();
+  }
+  if (pageName === 'dashboardPage' || targetId === 'dashboardPage') {
+    await initDashboardPage();
+  }
+  if (pageName === 'homePage' || targetId === 'homePage') {
+    initHomePage();
+  }
+}
+
+window.showPage = showPage;
+
+function _bindLogout() {
+  const btn = document.getElementById('logoutBtn');
+  if (!btn || btn.dataset.bound) return;
+  btn.dataset.bound = '1';
+  btn.addEventListener('click', () => {
+    AuthModule.logout();
+    window.location.href = 'login.html';
+  });
+}
+
+async function boot() {
+  try {
+    await AuthModule.initialize();
+    const session = AuthModule.getSession();
+    if (!session || !session.authenticated) {
+      window.location.href = 'login.html';
+      return;
+    }
+
+    initSidebarLayout();
+    _bindLogout();
+    initReceiptPage();
+    await initAllReceiptsPage();
+    initLoadPricesPage();
+    initOfficesPage();
+    attachOwnersPageListeners();
+    attachOfficesPageListeners();
+    const lastPage = _readLastPage();
+    const ctx = _readLastPageContext();
+    let restored = false;
+
+    if (lastPage === 'officeDetailsPage' && ctx?.officeId && typeof window.showOfficeDetails === 'function') {
+      // Page state can outlive a deleted record or a backup import. Validate the saved id before
+      // invoking the strict Office Details entry point, which must still throw
+      // for an explicit invalid navigation.
+      const office = await OfficesModule.getOfficeDetails(ctx.officeId);
+      if (office) {
+        await window.showOfficeDetails(ctx.officeId);
+        restored = true;
+      } else {
+        sessionStorage.removeItem(LAST_PAGE_CTX_KEY);
+      }
+    } else if (lastPage === 'ownerDetailsPage' && ctx?.ownerId && typeof window.showOwnerDetails === 'function') {
+      await window.showOwnerDetails(ctx.ownerId, ctx.ownerType || 'owner');
+      restored = true;
+    } else if (lastPage === 'driverDetailsPage' && ctx?.driverId && typeof window.showDriverDetails === 'function') {
+      await window.showDriverDetails(ctx.driverId);
+      restored = true;
+    }
+
+    if (!restored) {
+      let fallbackPage = lastPage;
+      if (lastPage === 'officeDetailsPage') fallbackPage = 'officesPage';
+      if (lastPage === 'ownerDetailsPage') fallbackPage = 'ownersPage';
+      if (lastPage === 'driverDetailsPage') fallbackPage = 'ownersPage';
+      // Unknown / removed pages fall through to home when element is missing
+      if (!fallbackPage || !_resolvePageElement(fallbackPage)) fallbackPage = 'homePage';
+      await showPage(fallbackPage);
+    }
+
+    // sidebar [data-page] navigation (unified — no more onclick)
+    document.getElementById('sidebar')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-page]');
+      if (!btn) return;
+      const pageId = btn.dataset.page;
+      if (pageId) showPage(pageId);
+    });
+
+  } catch (err) {
+    console.error('[app] Boot failed:', err);
+    const app = document.getElementById('app');
+    if (app) {
+      app.innerHTML = `
+        <div class="login-page">
+          <div class="login-card shadow-lg">
+            <div class="alert alert-error flex-col gap-4 text-center">
+              <span class="text-2xl mb-2" aria-hidden="true">⚠️</span>
+              <p class="font-bold text-lg mb-2">فشل تحميل التطبيق</p>
+              <p class="text-muted text-sm mb-0">${err.message || 'خطأ غير معروف'}</p>
+            </div>
+          </div>
+        </div>`;
+    }
+  }
+}
+
+boot();
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BACKUP SYSTEM — SQLite export/import
+const BACKUP_DATE_KEY = 'karta_last_backup_date';
+const BACKUP_REMINDER_DISMISSED_KEY = 'karta_backup_reminder_dismissed';
+const BACKUP_REMINDER_DAYS = 7;
+const _backupOperationGuard = createExclusiveOperationGuard();
+
+function _setBackupControlsDisabled(disabled) {
+  const exportBtn = document.getElementById('exportBackupBtn');
+  const importBtn = document.getElementById('importBackupBtn');
+  if (exportBtn) exportBtn.disabled = disabled;
+  if (importBtn) importBtn.disabled = disabled;
+}
+function _beginBackupOperation() {
+  if (!_backupOperationGuard.tryAcquire()) return false;
+  _setBackupControlsDisabled(true);
+  return true;
+}
+function _endBackupOperation() {
+  _backupOperationGuard.release();
+  _setBackupControlsDisabled(false);
+}
+function _downloadBackup(json, filenameHint) {
+  const blob = new Blob([json], { type: 'application/json' });
+  const filename = filenameHint || (()=>{ const now=new Date(); const pad=(n)=>String(n).padStart(2,'0'); return `karta-backup-${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}-${pad(now.getHours())}-${pad(now.getMinutes())}.json`; })();
+  const anchor = document.createElement('a');
+  anchor.href = URL.createObjectURL(blob);
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  setTimeout(() => { URL.revokeObjectURL(anchor.href); anchor.remove(); }, 1000);
+  return filename;
+}
+async function _getCsrfHeaders(){
+  let csrf='';
+  try{ const r=await fetch('/api/auth/status', {credentials:'include'}); const j=await r.json(); csrf=j.csrfToken||''; }catch{}
+  const h={'Content-Type':'application/json','X-CSRF-Token': csrf};
+  try{ if(typeof location!=='undefined' && location.origin) h['Origin']=location.origin; }catch{}
+  return h;
+}
+async function _exportFullBackup() {
+  if (!_beginBackupOperation()) return;
+  try {
+    const headers=await _getCsrfHeaders();
+    // Export via SQLite server
+    let res=await fetch('/api/backup/export', {method:'GET', credentials:'include', headers});
+    if(!res.ok){
+      // fallback POST
+      res=await fetch('/api/backup/export', {method:'POST', credentials:'include', headers, body: JSON.stringify({})});
+    }
+    if(!res.ok){
+      const t=await res.text().catch(()=>res.statusText);
+      throw new Error(t||`HTTP ${res.status}`);
+    }
+    const backup=await res.json();
+    const json=JSON.stringify(backup);
+    const filename=_downloadBackup(json);
+    localStorage.setItem(BACKUP_DATE_KEY, DateUtils.toLocalDateTime(new Date()));
+    localStorage.removeItem(BACKUP_REMINDER_DISMISSED_KEY);
+    _hideBackupReminder();
+    alert(`✅ تم تجهيز النسخة الاحتياطية للتنزيل\n${filename}\n\nتأكد من اكتمال تنزيل المتصفح قبل المتابعة.`);
+  } catch (err) {
+    console.error('[Backup] Export failed:', err);
+    alert(`❌ فشل تصدير النسخة الاحتياطية\n${err.message || 'خطأ غير معروف'}`);
+  } finally {
+    _endBackupOperation();
+  }
+}
+function _restoreSummary(backup){
+  const totalRecords = backup._meta ? Object.values(backup._meta.recordCounts||{}).reduce((s,c)=>s+c,0) : 0;
+  const storeCount = backup._meta ? (backup._meta.storeNames||[]).length : 0;
+  return {
+    storeCount, totalRecords,
+    exportDate: backup._meta?.exportedAt ? new Date(backup._meta.exportedAt).toLocaleString('ar-EG') : 'غير معروف',
+  };
+}
+function _showRestoreFailure(err) {
+  console.error('[Backup] Restore failed:', err);
+  if (err instanceof BackupRestoreError && err.phase === 'verification') {
+    alert('⚠️ اكتملت معاملة الاستعادة لكن فشل التحقق اللاحق.\n\nتوقف عن استخدام التطبيق، أعد تحميل الصفحة، واحفظ الحالة الحالية للتحقيق. لم يتم عرض نجاح للاستعادة.');
+    return;
+  }
+  alert(`❌ فشلت أو أُلغيت معاملة الاستعادة\n${err?.message || 'خطأ غير معروف'}\n\nلم يتم عرض نجاح للاستعادة.`);
+}
+async function _importFullBackup() {
+  if (!_beginBackupOperation()) return;
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.json';
+  input.style.display = 'none';
+  document.body.appendChild(input);
+  let changeStarted = false;
+  const releaseCancelledPicker = () => {
+    setTimeout(() => {
+      if (changeStarted) return;
+      input.remove();
+      _endBackupOperation();
+    }, 250);
+  };
+  window.addEventListener('focus', releaseCancelledPicker, { once: true });
+  input.addEventListener('change', async () => {
+    changeStarted = true;
+    const file = input.files?.[0];
+    input.remove();
+    if (!file) { _endBackupOperation(); return; }
+    let backup;
+    let summary;
+    try {
+      const text = await file.text();
+      backup = JSON.parse(text);
+      if(!backup || !backup._meta) throw new Error('ملف النسخة غير صالح');
+      summary = _restoreSummary(backup);
+    } catch (err) {
+      console.error('[Backup] Validation failed:', err);
+      alert(`❌ لم يتم استيراد النسخة الاحتياطية\n${err.message || 'ملف النسخة غير صالح'}\nلم يتم تغيير أي بيانات.`);
+      _endBackupOperation();
+      return;
+    }
+    const message = `⚠️ النسخة الاحتياطية اجتازت التحقق الأولي\n\n`
+      + `📅 تاريخ النسخة: ${summary.exportDate}\n`
+      + `📦 عدد الجداول: ${summary.storeCount}\n`
+      + `📊 عدد السجلات: ${summary.totalRecords}\n\n`
+      + `⚠️ سيتم استبدال جميع الجداول النشطة في عملية واحدة.\n`
+      + `⚠️ أغلق أي تبويبات أخرى لنظام Karta قبل المتابعة.\n\n`
+      + `هل تريد المتابعة؟`;
+    if (!confirm(message)) { _endBackupOperation(); return; }
+    if (!confirm('⚠️ تأكيد نهائي: سيتم استبدال جميع البيانات الحالية بالنسخة التي تم التحقق منها. هل أنت متأكد؟')) { _endBackupOperation(); return; }
+    try {
+      const headers=await _getCsrfHeaders();
+      const res=await fetch('/api/backup/restore', {method:'POST', credentials:'include', headers, body: JSON.stringify({backup})});
+      if(!res.ok){
+        const j=await res.json().catch(()=>({}));
+        const err=new Error(j.message||`HTTP ${res.status}`);
+        err.phase='transaction';
+        throw err;
+      }
+    } catch (err) {
+      _showRestoreFailure(err);
+      _endBackupOperation();
+      return;
+    }
+    alert('✅ تم استيراد النسخة الاحتياطية والتحقق منها بنجاح!\nسيتم إعادة تحميل الصفحة...');
+    _endBackupOperation();
+    window.location.reload();
+  });
+  try { input.click(); } catch (err) { input.remove(); _endBackupOperation(); throw err; }
+}
+function _checkBackupReminder() {
+  const banner = document.getElementById('backupReminderBanner');
+  if (!banner) return;
+  const lastBackup = localStorage.getItem(BACKUP_DATE_KEY);
+  const dismissed = localStorage.getItem(BACKUP_REMINDER_DISMISSED_KEY);
+  if (dismissed) {
+    const dismissedDate = new Date(dismissed);
+    const now = new Date();
+    if (now.toDateString() === dismissedDate.toDateString()) return;
+  }
+  let shouldShow = false;
+  const dateDisplay = document.getElementById('lastBackupDateDisplay');
+  if (!lastBackup) {
+    shouldShow = true;
+    if (dateDisplay) dateDisplay.textContent = 'لم يتم إنشاء نسخة بعد';
+  } else {
+    const lastDate = new Date(lastBackup);
+    const daysSince = Math.floor((Date.now() - lastDate.getTime()) / (1000 * 60 * 60 * 24));
+    if (daysSince >= BACKUP_REMINDER_DAYS) shouldShow = true;
+    if (dateDisplay) dateDisplay.textContent = lastDate.toLocaleDateString('ar-EG', {year:'numeric',month:'long',day:'numeric'});
+  }
+  if (shouldShow) { banner.classList.remove('hidden'); banner.style.display = 'flex'; }
+}
+function _hideBackupReminder() {
+  const banner = document.getElementById('backupReminderBanner');
+  if (banner) { banner.classList.add('hidden'); banner.style.display = 'none'; }
+}
+function _initBackupSystem() {
+  const exportBtn = document.getElementById('exportBackupBtn');
+  const importBtn = document.getElementById('importBackupBtn');
+  const dismissBtn = document.getElementById('dismissBackupReminder');
+  if (exportBtn && !exportBtn.dataset.bound) { exportBtn.dataset.bound = '1'; exportBtn.addEventListener('click', _exportFullBackup); }
+  if (importBtn && !importBtn.dataset.bound) { importBtn.dataset.bound = '1'; importBtn.addEventListener('click', _importFullBackup); }
+  if (dismissBtn && !dismissBtn.dataset.bound) { dismissBtn.dataset.bound = '1'; dismissBtn.addEventListener('click', () => { localStorage.setItem(BACKUP_REMINDER_DISMISSED_KEY, DateUtils.nowLocal()); _hideBackupReminder(); }); }
+  setTimeout(_checkBackupReminder, 2000);
+}
+if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', () => setTimeout(_initBackupSystem, 500)); } else { setTimeout(_initBackupSystem, 500); }
