@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'fs';
 import path from 'path';
-import { DB_PATH, DATA_DIR } from './config.js';
+import { DB_PATH, DATA_DIR, TMP_DB_PATH, ROLLBACK_DB_PATH, RESTORE_MARKER_PATH } from './config.js';
 import { normalizeRecordForStore } from './utils/normalize.js';
 import { quoteId, quoteTable, quoteColumn, validateColumn } from './utils/sql.js';
 
@@ -25,12 +25,45 @@ function ensureDataDir(){
   fs.mkdirSync(DATA_DIR, {recursive:true});
 }
 
+function isIncompatibleSchema(conn){
+  try{
+    const tables = conn.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r=>r.name);
+    if(!tables.includes('vehicle_ledger')) return false;
+    const cols = conn.prepare("PRAGMA table_info(vehicle_ledger)").all().map(r=>r.name);
+    if(cols.length===0) return false;
+    if(!cols.includes('settlement_group_id')) return true;
+    if(!cols.includes('batch_id')) return true;
+    const row = conn.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='vehicle_ledger'").get();
+    if(row && row.sql && !row.sql.includes('driver_karta_payment')) return true;
+    return false;
+  }catch{
+    return false;
+  }
+}
+
+function deleteExistingDBFiles(){
+  for(const p of [DB_PATH, DB_PATH + '-wal', DB_PATH + '-shm', DB_PATH + '-journal', TMP_DB_PATH, ROLLBACK_DB_PATH, RESTORE_MARKER_PATH]){
+    try{ if(fs.existsSync(p)) fs.unlinkSync(p); }catch{}
+  }
+}
+
 export function getDB(){
   if(db) return db;
   ensureDataDir();
   const exists = fs.existsSync(DB_PATH);
   db = new DatabaseSync(DB_PATH);
   db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
+  // Development stage: no production data to preserve — if old incompatible schema detected, recreate once
+  if(exists && isIncompatibleSchema(db)){
+    console.warn('[db] Detected incompatible schema (missing settlement_group_id/batch_id or outdated CHECK) — recreating database (one-time, development stage)');
+    try{ db.close(); }catch{}
+    db = null;
+    deleteExistingDBFiles();
+    db = new DatabaseSync(DB_PATH);
+    db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
+    initSchema(db, true);
+    return db;
+  }
   initSchema(db, !exists);
   return db;
 }
@@ -43,11 +76,8 @@ export function closeDB(){
 }
 
 function initSchema(conn, fresh=false){
-  // Check if tables exist
-  const tables = conn.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r=>r.name);
-  if(tables.length===0) fresh=true;
-  if(!fresh && tables.includes('receipts')) return; // already initialized
-
+  // Always ensure schema exists — do not early-return for existing DB
+  // Incompatible old DBs are handled above in getDB() via one-time recreation
   // Enable FKs must be on
   conn.exec('PRAGMA foreign_keys=ON;');
 
@@ -271,7 +301,7 @@ export function dbAdd(store, payload){
   let rec = normalizeForStore(store, payload);
   const now = Date.now();
   rec.updated_at = now;
-  if(rec.created_at == null) rec.created_at = now;
+  if((rec).created_at == null) rec.created_at = now;
   if(rec.deleted_at === undefined) rec.deleted_at = null;
 
   // For drivers: generate UUID if no id
