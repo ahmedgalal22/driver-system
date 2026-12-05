@@ -33,7 +33,7 @@ async function waitForFile(file, timeout=5000){
 async function spawnServer(dataDir, port){
   const env={...process.env, KARTA_DATA_DIR: dataDir};
   if(port) env.PORT=String(port);
-  const child=spawn(process.execPath, ['server/index.js'], {env, cwd: path.resolve('.'), stdio:['ignore','pipe','pipe']});
+  const child=spawn(process.execPath, [path.resolve('server/index.js')], {env, cwd: path.resolve('.'), stdio:['ignore','pipe','pipe']});
   let out=''; child.stdout.on('data',d=>out+=String(d)); child.stderr.on('data',d=>out+=String(d));
   // wait for listening
   await new Promise((resolve,reject)=>{
@@ -89,19 +89,19 @@ describe('Windows launcher — silent start, single-instance, stop, persistence'
     } finally { fs.rmSync(dir,{recursive:true,force:true}); }
   });
 
-  it('prevent duplicate: second start with same DATA_DIR gets EADDRINUSE and does not overwrite data', async ()=>{
+  it('prevent duplicate: second start with same DATA_DIR gets EADDRINUSE or lock and does not overwrite data', async ()=>{
     const dir=tmpDir('karta-launcher-dup-');
     try{
       const port=await getPortViaNode(dir);
       const {child: c1}=await spawnServer(dir, port);
       try{
         await waitForHealth(port);
-        // try second instance same port/dir - should fail EADDRINUSE
-        const child2=spawn(process.execPath, ['server/index.js'], {env:{...process.env, KARTA_DATA_DIR: dir, PORT:String(port)}, cwd: path.resolve('.'), stdio:['ignore','pipe','pipe']});
+        // try second instance same port/dir - should fail via lock or EADDRINUSE (hardened prevents duplicate)
+        const child2=spawn(process.execPath, [path.resolve('server/index.js')], {env:{...process.env, KARTA_DATA_DIR: dir, PORT:String(port)}, cwd: path.resolve('.'), stdio:['ignore','pipe','pipe']});
         let out2=''; child2.stdout.on('data',d=>out2+=String(d)); child2.stderr.on('data',d=>out2+=String(d));
         const code2=await new Promise(r=> child2.on('exit',r));
         assert.notEqual(code2,0, 'second instance should exit non-zero');
-        assert.ok(out2.includes('already in use') || out2.includes('EADDRINUSE') || out2.includes('Port'), 'should report port in use, got: '+out2);
+        assert.ok(out2.includes('already in use') || out2.includes('EADDRINUSE') || out2.includes('Port') || out2.includes('lock held') || out2.includes('Another Karta'), 'should report port in use or lock held, got: '+out2);
 
         // DB still intact
         assert.ok(fs.existsSync(path.join(dir,'karta.db')));
@@ -237,7 +237,7 @@ describe('Windows launcher — silent start, single-instance, stop, persistence'
     assert.ok(startVbs.includes(', 0, False') || startVbs.includes(',0,'), 'hidden run (0) for no visible window');
     assert.ok(startVbs.includes('karta.pid'), 'handles PID file');
     assert.ok(startVbs.includes('نظام السائقين') || startVbs.includes('نظام'), 'Arabic messages');
-    assert.ok(startVbs.includes('tasklist'), 'prevents duplicate via tasklist');
+    assert.ok(startVbs.includes('Win32_Process') || startVbs.includes('tasklist'), 'prevents duplicate via WMI ownership verification');
     assert.ok(startVbs.includes('health') || startVbs.includes('api/health'), 'waits for health');
     assert.ok(startVbs.includes('start """"') || startVbs.includes('start'), 'opens browser');
 
