@@ -1,11 +1,14 @@
 import fs from 'fs';
 import path from 'path';
 import { spawnSync } from 'child_process';
+import { fileURLToPath } from 'url';
 import { isValidPidString, normalizeScriptPathForMatch, isExpectedScriptInCmdline } from './config.js';
 
 // PowerShell script path (static, never interpolated with user data)
 // This script takes only a numeric PID argument and outputs JSON
-const PS_SCRIPT_PATH = path.join(path.dirname(new URL(import.meta.url).pathname), 'windows-verify.ps1');
+const __filenameVerify = fileURLToPath(import.meta.url);
+const __dirnameVerify = path.dirname(__filenameVerify);
+const PS_SCRIPT_PATH = path.join(__dirnameVerify, 'windows-verify.ps1');
 
 /**
  * Classify Windows verification result into required outcomes:

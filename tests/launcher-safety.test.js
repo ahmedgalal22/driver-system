@@ -425,7 +425,7 @@ describe('Launcher Safety — Hardened Fixes (mocked, no real kill)', {concurren
       try{
         fs.mkdirSync(dir,{recursive:true});
         fs.writeFileSync(path.join(dir,'karta.pid'), 'not-a-pid\nsecond-line', 'utf8');
-        fs.writeFileSync(path.join(dir,'karta.lock'), 'bad-content', 'utf8');
+        fs.writeFileSync(path.join(dir,'karta.lock'), '99999', 'utf8'); // legacy dead PID verifiable stale — empty/bad-content must be preserved per atomic fix
         const port = await getPortViaNode(dir);
         const child = await spawnServer(dir, port);
         try{
