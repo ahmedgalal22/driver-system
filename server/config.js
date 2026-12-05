@@ -60,6 +60,7 @@ export const DB_PATH = dataJoin(DATA_DIR, 'karta.db');
 export const RESTORE_MARKER_PATH = dataJoin(DATA_DIR, 'karta.db.restore-in-progress.json');
 export const TMP_DB_PATH = dataJoin(DATA_DIR, 'karta.db.tmp');
 export const ROLLBACK_DB_PATH = dataJoin(DATA_DIR, 'karta.db.rollback');
+export const PID_PATH = dataJoin(DATA_DIR, 'karta.pid');
 
 // WAL/SHM/journal are SQLite side-files derived from DB_PATH
 export const WAL_PATH = DB_PATH + '-wal';

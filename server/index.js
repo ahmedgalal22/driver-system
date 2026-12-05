@@ -1,10 +1,11 @@
 import { createApp } from './app.js';
-import { PORT, EXPECTED_ORIGIN, DATA_DIR, isDriveAvailable, getDataDirDriveErrorMessage, isProductionSecureCookieEnabled as _isSecureEnabled } from './config.js';
+import { PORT, EXPECTED_ORIGIN, DATA_DIR, PID_PATH, isDriveAvailable, getDataDirDriveErrorMessage, isProductionSecureCookieEnabled as _isSecureEnabled } from './config.js';
 import { shouldWarnAboutInsecureProductionCookie } from './auth/store.js';
 import { getDB } from './db.js';
 import { performStartupRecovery as performBackupRecovery } from './routes/backup.js';
 import { isRestoreInProgress } from './middleware/restoreGuard.js';
 import fs from 'fs';
+import path from 'path';
 
 // Early drive availability check — fail fast with clear guidance before any fallback
 if (!isDriveAvailable(DATA_DIR)) {
@@ -46,19 +47,40 @@ try{
 
 const app = createApp();
 
+// Write PID file for Windows launcher single-instance and stop mechanism
+function writePidFile(){
+  try { fs.mkdirSync(path.dirname(PID_PATH), {recursive:true}); } catch {}
+  try { fs.writeFileSync(PID_PATH, String(process.pid), 'utf8'); } catch(e){ console.warn('[startup] could not write PID file:', e.message); }
+}
+function removePidFile(){
+  try { if(fs.existsSync(PID_PATH)) fs.unlinkSync(PID_PATH); } catch {}
+}
+writePidFile();
+
 const server = app.listen({port: PORT, host:'127.0.0.1', exclusive:true}, ()=>{
   console.log(`Karta server listening on ${EXPECTED_ORIGIN}`);
   console.log(`DATA_DIR=${DATA_DIR}`);
+  // Re-write PID after successful listen (ensures DATA_DIR exists)
+  writePidFile();
 });
 
 server.on('error', (err)=>{
   if(err.code==='EADDRINUSE'){
     console.error(`Port ${PORT} already in use — another Karta instance running on same DATA_DIR or unrelated app occupying port. No fallback.`);
+    try { if(fs.existsSync(PID_PATH)) { const existingPid=fs.readFileSync(PID_PATH,'utf8').trim(); if(!existingPid) removePidFile(); }} catch {}
     process.exit(1);
   }
   console.error(err);
   process.exit(1);
 });
 
-process.on('SIGINT', ()=>{ server.close(()=>process.exit(0)); });
-process.on('SIGTERM', ()=>{ server.close(()=>process.exit(0)); });
+function gracefulShutdown(signal){
+  removePidFile();
+  try { server.close(()=>process.exit(0)); } catch { process.exit(0); }
+  // Failsafe: force exit after 3s
+  setTimeout(()=>{ try{ removePidFile(); }catch{}; process.exit(0); }, 3000).unref();
+}
+process.on('SIGINT', ()=> gracefulShutdown('SIGINT'));
+process.on('SIGTERM', ()=> gracefulShutdown('SIGTERM'));
+process.on('exit', ()=>{ try{ removePidFile(); }catch{} });
+process.on('uncaughtException', (e)=>{ console.error('[startup] uncaughtException:', e); removePidFile(); process.exit(1); });
