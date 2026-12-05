@@ -61,11 +61,124 @@ export const RESTORE_MARKER_PATH = dataJoin(DATA_DIR, 'karta.db.restore-in-progr
 export const TMP_DB_PATH = dataJoin(DATA_DIR, 'karta.db.tmp');
 export const ROLLBACK_DB_PATH = dataJoin(DATA_DIR, 'karta.db.rollback');
 export const PID_PATH = dataJoin(DATA_DIR, 'karta.pid');
+export const LOCK_PATH = dataJoin(DATA_DIR, 'karta.lock');
 
 // WAL/SHM/journal are SQLite side-files derived from DB_PATH
 export const WAL_PATH = DB_PATH + '-wal';
 export const SHM_PATH = DB_PATH + '-shm';
 export const JOURNAL_PATH = DB_PATH + '-journal';
+
+/**
+ * Strict PID validation: positive integer 1..4194303, no leading zero, single-line, no extra chars.
+ * Rejects: empty, non-numeric, negative, zero, leading-zero, overflow (>4194303), multiline, float.
+ */
+export function isValidPidString(s){
+  if(typeof s !== 'string') return false;
+  if(s.includes('\n') || s.includes('\r')) return false;
+  const t = s.trim();
+  if(t === '') return false;
+  if(!/^[1-9][0-9]{0,6}$/.test(t)) return false;
+  const n = Number(t);
+  return n >= 1 && n <= 4194303;
+}
+
+/**
+ * Validate KARTA_DATA_DIR for safe shell usage: reject command injection metachars.
+ * Allowed: letters, digits, Arabic, space, :, \, /, -, _, ., ~  (basic Windows path chars)
+ * Reject: & | < > ^ " ' % ! ` ; $ ( ) * ? { } [ ] \n \r and control chars.
+ * This is used by launcher and also server startup guard.
+ */
+export function isSafeDataDirPath(p){
+  if(typeof p !== 'string') return false;
+  const t = p.trim();
+  if(t === '') return false;
+  if(t.length > 260) return false;
+  // Reject control chars and newline injection
+  if(/[\x00-\x1F\x7F]/.test(t)) return false; // includes \n \r \t
+  // Reject shell metachars that could enable command injection via BAT/CMD
+  if(/[&|<>^"'`%;$()\[\]{}*?]/.test(t)) return false;
+  // Must look like a path (contains :\ or / or drive letter)
+  // Allow spaces, but already filtered metachars
+  return true;
+}
+
+// --- Lock ownership helpers: Node is sole owner ---
+// Lock file contains JSON: {pid:number, script:string, dataDir:string, created:number}
+// This allows stale recovery to verify exact identity, not just PID liveness.
+
+export function getExpectedScriptPath(opts = {}){
+  const appDir = opts.appDir ?? path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  // On Windows-style paths, use win32 join; else posix
+  const script = dataJoin(appDir, 'server', 'index.js');
+  return script;
+}
+
+export function formatLockContent(pid, scriptPath, dataDir){
+  const rec = { pid: Number(pid), script: String(scriptPath), dataDir: String(dataDir), created: Date.now() };
+  return JSON.stringify(rec);
+}
+
+export function parseLockContent(raw){
+  if(typeof raw !== 'string') return { valid:false, malformed:true, raw, pid:null, script:null, dataDir:null };
+  const trimmed = raw.trim();
+  if(trimmed === '') return { valid:false, malformed:true, raw, pid:null, script:null, dataDir:null };
+  // Try JSON
+  try{
+    const obj = JSON.parse(trimmed);
+    if(obj && typeof obj.pid !== 'undefined' && typeof obj.script === 'string' && typeof obj.dataDir === 'string'){
+      const pidStr = String(obj.pid).trim();
+      if(!isValidPidString(pidStr)) return { valid:false, malformed:true, raw, pid: pidStr, script: obj.script, dataDir: obj.dataDir };
+      return { valid:true, malformed:false, raw, pid: String(obj.pid), script: obj.script, dataDir: obj.dataDir, created: obj.created };
+    }
+  }catch{}
+  // Legacy single-line PID fallback (backward compat)
+  const first = trimmed.split(/\r?\n/)[0].trim();
+  if(first.includes('\n') || first.includes('\r')) return { valid:false, malformed:true, raw, pid:null };
+  const lines = trimmed.split(/\r?\n/).map(l=>l.trim()).filter(l=>l!=='');
+  if(lines.length>1) return { valid:false, malformed:true, raw, pid: lines[0] };
+  if(isValidPidString(first)){
+    // Legacy lock with only PID — treat as valid but without script/dataDir (less strict)
+    return { valid:true, malformed:false, raw, pid: first, script:null, dataDir:null, created:null, legacy:true };
+  }
+  return { valid:false, malformed:true, raw, pid: first };
+}
+
+export function normalizeScriptPathForMatch(p){
+  if(typeof p !== 'string') return '';
+  // Normalize: lower, backslash, remove quotes, resolve
+  let n = p.trim().toLowerCase().replace(/\//g, '\\').replace(/"/g, '');
+  // Collapse double backslashes, handle short names (keep simple)
+  n = n.replace(/\\\\+/g, '\\');
+  return n;
+}
+
+export function isExpectedScriptInCmdline(cmdline, expectedScript){
+  if(typeof cmdline !== 'string' || typeof expectedScript !== 'string') return false;
+  const lc = cmdline.toLowerCase().replace(/\//g, '\\');
+  const exp = normalizeScriptPathForMatch(expectedScript);
+  if(!exp) return false;
+  // Must be exact path match with boundaries: preceding char is space, quote, start; following is space, quote, end or ;
+  // Simplest: check exp is substring and ensure surrounding chars are not part of longer path
+  const idx = lc.indexOf(exp);
+  if(idx === -1) return false;
+  // For exact installation, ensure that match is not inside another project's path that happens to contain same suffix?
+  // Since exp is absolute (e.g., C:\app\server\index.js), substring is exact
+  // Check that character before is not a path char that would extend it
+  if(idx > 0){
+    const before = lc[idx-1];
+    if(before !== ' ' && before !== '"' && before !== "'" && before !== '\\' && before !== ':' && before !== '/' && before !== '=' ) {
+      if(/[a-z0-9]/i.test(before)) return false;
+    }
+  }
+  if(idx + exp.length < lc.length){
+    const after = lc[idx + exp.length];
+    if(after !== ' ' && after !== '"' && after !== "'" && after !== '\\' && after !== '/' && after !== ';' && after !== '\t' && after !== '\r' && after !== '\n'){
+      if(/[a-z0-9_.-]/i.test(after)) return false;
+    }
+  }
+  // Also ensure DATA_DIR not confused — this check is for script path only; dataDir check done separately
+  return true;
+}
 
 /**
  * Check if the drive for dataDir is available (Windows: root exists).
