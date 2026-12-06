@@ -1,476 +1,298 @@
-# دليل تثبيت وتشغيل المشروع على ويندوز للمبتدئين تمامًا
+# دليل تثبيت وتشغيل المشروع على ويندوز للمبتدئين تمامًا — إصدار SQLite
 
-> **هذا الدليل مخصص لمن لم يستخدم GitHub أو Git أو Node.js أو PowerShell من قبل.**
-> سنشرح كل نقرة وكل أمر حرفيًا. انسخ الأوامر كما هي ولا تحذف أي ملف يدويًا.
+> **هذا الدليل لمستخدمي ويندوز العاديين (بدون خبرة Git/Node).** سنشرح كل نقرة وكل أمر حرفيًا. انسخ الأوامر كما هي ولا تحذف أي ملف يدويًا إلا إذا طُلب منك ذلك صراحة.
 >
-> **الفرع الصحيح:** `arena/0651ab05-driver-system`  
+> **الفرع الصحيح:** `arena/0651ab05-driver-system-sqlite`  
 > **المستودع الرسمي:** https://github.com/ahmedgalal22/driver-system  
-> **الالتزام (Commit) المُتحقّق:** `b97f495` — `fix: crash-safe restore, SQL quoting, authz...`  
-> **هذا الدليل لا يثبت كل ميزة في ويندوز — إنه تدريب آمن لاختبار التشغيل الأول فقط.**
+> **الالتزام المُتحقّق:** `2711b8a` — `fix(security): escape receipt datalist option values`  
+> **الحالة:** تثبيت إنتاج SQLite على ويندوز (وليس تدريب اختبار معزول).
 
 ---
 
-## قبل أن نبدأ — معلومات أساسية لك
+## قبل أن نبدأ — معلومات أساسية
 
 ### ما هو هذا المشروع؟
-نظام "الكارتة / النظام المالي" — تطبيق ويب لإدارة السائقين والمركبات والمكاتب والإيصالات والرصيد، يعمل على جهازك المحلي مع خادم Node.js وقاعدة بيانات SQLite. الواجهة بالعربية (`drievrsystem/index.html`) وتُفتح في المتصفح على `http://127.0.0.1:XXXXX`.
+نظام "الكارتة / النظام المالي" — تطبيق ويب محلي لإدارة السائقين والمركبات والمكاتب والإيصالات والأرصدة. يعمل بخادم Node.js على جهازك ويحفظ البيانات في ملف SQLite `karta.db`. الواجهة بالعربية (`drievrsystem/index.html`) وتُفتح في المتصفح على `http://127.0.0.1:PORT` حيث `PORT` يُحسب تلقائيًا من مجلد البيانات.
 
-### ما هو GitHub؟
-موقع لتخزين ملفات المشروع على الإنترنت. ملفات هذا المشروع موجودة على GitHub في `ahmedgalal22/driver-system`. أنت سـ **تنزّل نسخة** إلى حاسوبك، ولن تغيّر شيئًا على GitHub.
+### ما هو GitHub و ZIP؟
+GitHub موقع يحفظ ملفات المشروع. ستُنزّل **نسخة ZIP** من الفرع الصحيح إلى حاسوبك. أي تغيير على جهازك لا يؤثر على GitHub إلا بعمل Push (لن نقوم به).
 
 ### ما هو Node.js و npm؟
-- **Node.js:** برنامج يشغّل لغة JavaScript خارج المتصفح — الخادم نفسه (`server/index.js`) يعمل به.
-- **npm:** مدير حزم يأتي مع Node.js، وظيفته تنزيل المكتبات التي يعتمد عليها المشروع (`express`, `cookie-parser`). إصدار المشروع **مثبّت** في `package.json` → `"engines": { "node": "22.22.3" }` — سنثبت هذا الإصدار تحديدًا.
+- **Node.js 22.22.3** — يشغّل الخادم (`server/index.js`). الإصدار مثبت في `package.json` → `"engines": { "node": "22.22.3" }`.
+- **npm** — يأتي مع Node.js ويُحمّل المكتبات (`express@4.21.2`, `cookie-parser@1.4.6`). لا تثبته منفصلًا.
 
 ### ما هو PowerShell؟
-نافذة سوداء/زرقاء تكتب فيها أوامر. بديل مطابق لـ CMD لكن أحدث. كل خطوات التثبيت والتشغيل تتم فيه.
+نافذة أوامر سوداء/زرقاء (بديل CMD). كل خطوات التثبيت والتشغيل تتم فيه.
 
-### ما هو SQLite وكيف يستخدمه المشروع؟
-قاعدة بيانات خفيفة محفوظة في ملف واحد `karta.db`. المشروع يستخدم `node:sqlite` المدمج في Node 22 (لا يحتاج تركيب منفصل). الملفات تُنشأ تلقائيًا عند أول تشغيل في مجلد البيانات `DATA_DIR`.
+### ما الفرق بين مجلد المشروع ومجلد البيانات؟
+- **مجلد المشروع:** `D:\driversystem` — ملفات البرنامج التي تستبدلها عند التحديث (يحتوي `package.json`, `server/`, `drievrsystem/`).
+- **مجلد البيانات:** `D:\Karta` — قاعدة البيانات الحقيقية `karta.db` وملفاتها (`karta.pid`, `karta.lock`, `karta.db-wal`...). **يبقى دائمًا** حتى عند تحديث المشروع.
 
-### ماذا ستنجز بهذا الدليل؟
-ستنزّل المشروع من الفرع الصحيح، تثبت Node 22.22.3، تفتح PowerShell في المجلد الصحيح، تثبت الاعتماديات، وتشغّل الخادم على مجلد اختبار معزول `C:\Karta-Windows-Test` وتتأكد أن صفحة الصحة تستجيب في المتصفح. **لن نحذف أي بيانات قديمة** ولن نطلب منك إنشاء نسخة تالفة يدويًا.
-
-### الفرق بين GitHub والحاسوب
-- على GitHub: الملفات الأصلية + تاريخ التعديلات.
-- على حاسوبك: نسخة محلية (مجلد مُستخرج من ZIP) تعمل بشكل مستقل. أي تغيير على حاسوبك لا يؤثر على GitHub إلا بعمل Push (لن نفعله إلا لهذا الدليل).
+> **القاعدة الذهبية:** التحديث يستبدل `D:\driversystem` فقط — **لا تلمس `D:\Karta` أبدًا.**
 
 ---
 
-## المرحلة 1 — فهم ما ستنزله وما ستشغله
+## أ) متطلبات النظام
 
-| الخطوة | ماذا يحدث | أين |
-|---|---|---|
-| تنزيل ZIP من GitHub | نسخ ملفات المشروع | على حاسوبك في `Downloads` |
-| فك الضغط | إنشاء مجلد `driver-system` | `Downloads` أو مكان تختاره |
-| `npm ci` | تنزيل المكتبات من `package.json` + `package-lock.json` | مجلد المشروع |
-| `npm start` | تشغيل `node server/index.js`، إنشاء `karta.db` | `C:\Karta-Windows-Test` (معزول) |
-| فتح المتصفح | عرض `http://127.0.0.1:XXXXX` | متصفحك |
+### إلزامية
+- **ويندوز:** 10 أو 11 (64-bit). ويندوز 7/8 غير مختبر. يحتاج كتابة على `D:\Karta` (قرص `D:` يجب أن يكون موجودًا).
+- **Node.js:** `22.22.3` تحديدًا (مذكور في `package.json` engines, `engineStrict: false` لكن `node:sqlite` و `WAL` اختُبرت فقط على 22.22.3 — `docs/runtime.md`).
+- **المتصفح:** Edge أو Chrome حديث.
+- **الصلاحيات:** مستخدم عادي يكفي لإنشاء `D:\Karta` وكتابة `D:\driversystem`. لا يحتاج "Run as Administrator" إلا لإنشاء اختصارات سطح المكتب إذا كانت سياسة النظام تمنعها.
+- **المساحة:** ~50 ميجابايت للمشروع + `node_modules` (~5 ميجابايت) + قاعدة البيانات (تنمو مع البيانات، عادة <100 ميجابايت).
+
+### اختيارية / غير مطلوبة
+- لا حاجة لـ Git على جهازك العادي (التنزيل ZIP يكفي).
+- لا حاجة لـ `better-sqlite3`, `PHP`, `MySQL`, `XAMPP`, أو اتصال إنترنت بعد `npm ci` — التطبيق يعمل **Offline** على `127.0.0.1` فقط.
 
 ---
 
-## المرحلة 2 — تنزيل المشروع من GitHub (الطريقة الأساسية: ZIP)
+## ب) تنزيل المشروع وتجهيزه
 
-> لا تستخدم بحث Google العشوائي — استخدم الرابط الرسمي.
+> **المصدر:** الفرع `arena/0651ab05-driver-system-sqlite` على `ahmedgalal22/driver-system`.
 
-### الخطوات
-
-1. افتح المتصفح (Edge/Chrome) وادخل:
+1. افتح المتصفح وادخل:
    ```
    https://github.com/ahmedgalal22/driver-system
    ```
-2. فوق قائمة الملفات، انقر على زر **Code** الأخضر → ستظهر نافذة صغيرة.
-3. **تغيير الفرع:** انقر على قائمة الفروع (مكتوب عليها `main` افتراضيًا) → اكتب في البحث:
+2. انقر زر **Code** الأخضر → قائمة الفروع (مكتوب `main`) → اكتب:
    ```
-   arena/0651ab05-driver-system
+   arena/0651ab05-driver-system-sqlite
    ```
-   → اختره. تأكد أن عنوان الصفحة انتهى بـ `tree/arena/0651ab05-driver-system` أو أنك ترى نفس اسم الفرع بجوار زر `Code`.
+   اختره. تأكد أن العنوان ينتهي بـ `tree/arena/0651ab05-driver-system-sqlite`.
+   > ⚠️ تنزيل `main` أو الفرع القديم `arena/0651ab05-driver-system` سيعطيك كودًا قديمًا (IndexedDB) غير صالح.
 
-   > ⚠️ خطأ شائع: تنزيل `main` بدل هذا الفرع — التطبيق لن يحتوي على الإصلاحات.
+3. انقر **Code** → **Download ZIP** → انتظر (اسم الملف `driver-system-arena/0651ab05-driver-system-sqlite.zip`).
 
-4. بعد اختيار الفرع الصحيح، انقر **Code** مرة أخرى → **Download ZIP**.
-5. انتظر اكتمال التنزيل (أسفل المتصفح أو `Ctrl+J` لترى التنزيلات). اسم الملف سيكون مثل:
+4. في **File Explorer** → `Downloads` → كليك يمين ZIP → **Extract All...** → اختر:
    ```
-   driver-system-arena-0651ab05-driver-system.zip
+   D:\driversystem
    ```
-6. افتح **File Explorer** → `Downloads` → انقر بزر يمين على ZIP → **Extract All...** (فك الضغط بأداة ويندوز المدمجة).
-7. اختر مكانًا سهل التذكر، مثل:
-   ```
-   C:\Users\<اسمك>\Desktop\driver-system
-   ```
-   أو دعه في `Downloads` ثم انقله لاحقًا. اضغط **Extract**.
-8. افتح المجلد المستخرج — قد تجد داخله مجلدًا فرعيًا بنفس الاسم. **افتح حتى تصل للمجلد الذي يحتوي على `package.json` مباشرة.**
-9. **تحقق:** داخل المجلد الصحيح يجب أن ترى:
+   **مباشرة** `D:` ليس `C:`. إذا اقترح ويندوز `Downloads\driver-system-…` انقر **Browse** واختر `D:\` ثم أنشئ مجلد `driversystem`.
+
+5. افتح `D:\driversystem` حتى ترى **مباشرة**:
    ```
    package.json
-   package-lock.json (30000 بايت تقريبًا)
+   package-lock.json
    server/
    drievrsystem/
+   windows/
    docs/
-   .gitignore
    ```
-   إذا لم ترَ `package.json`، فأنت داخل مجلد خاطئ — ادخل مجلدًا أعمق.
+   إذا لم ترَ `package.json`، أنت داخل مجلد فرعي زائد — ادخل أعمق أو انقل المحتويات إلى `D:\driversystem`.
 
-### طريقة اختيارية: Git Clone (لمن يعرف Git)
-
-إذا لديك Git مثبت، كمبتدئ يمكنك تجاوزها، لكن للعلم:
-```powershell
-git clone --branch arena/0651ab05-driver-system https://github.com/ahmedgalal22/driver-system.git
-cd driver-system
-```
-النتيجة نفسها — مجلد يحتوي `package.json`.
-
-> رابط مباشر للفرع (للتحقق فقط، لا تنسخه يدويًا من هنا بل عبر GitHub):
-> `https://github.com/ahmedgalal22/driver-system/tree/arena/0651ab05-driver-system`
+> **لا تستخدم `git pull` على جهاز المستخدم العادي.** حدّث فقط بتنزيل ZIP جديد واستبدال ملفات المشروع (انظر فصل التحديث).
 
 ---
 
-## المرحلة 3 — تثبيت Node.js
+## ج) قاعدة البيانات والتخزين
 
-> المشروع يتطلب **Node.js 22.22.3** تحديدًا (`package.json` → `"engines"`). لا تثبت 16/18/20/21.
+**المكان الفعلي:** `server/config.js:resolveDataDir()` يحسم مجلد البيانات بهذا الترتيب:
+1. `KARTA_DATA_DIR` إن وُجد (متغير بيئة)
+2. وإلا `DATA_DIR` (متوافق قديم)
+3. وإلا على ويندوز `D:\Karta` **افتراضيًا** — أبدًا `C:\Users\...\AppData`.
 
-### أين التحميل؟
-الموقع الرسمي فقط: https://nodejs.org
-
-1. ادخل `https://nodejs.org` → انقر **Prebuilt Installer** أو **Download**.
-2. اختر **Windows Installer (.msi)** → **x64** (معظم الأجهزة الحديثة 64-bit). إذا جهازك 32-bit (نادر)، اختر x86.
-3. لا تختار "Source Code".
-
-### شاشات التثبيت
-
-- **Welcome:** Next.
-- **License:** I accept → Next.
-- **Destination:** اتركه `C:\Program Files\nodejs\` → Next.
-- **Custom Setup:** اترك كل شيء محددًا → Next.
-- **Tools for Native Modules:** **لا تحدد** تثبيت أدوات إضافية (المشروع لا يحتاج `better-sqlite3` — موضح في `docs/runtime.md`).
-- **Install** → انتظر → **Finish.**
-
-### ماذا تعني PATH و npm؟
-- **PATH:** متغير يخبر ويندوز أين يجد `node` و `npm` عند كتابتها في PowerShell. المثبت يضيفه تلقائيًا.
-- **npm:** يأتي مع Node.js — لا تثبته منفصلًا.
-
-### هل تحتاج إعادة تشغيل؟
-أغلق أي نافذة PowerShell مفتوحة وافتح واحدة جديدة. إعادة تشغيل ويندوز ليست ضرورية إلا إذا ظهر خطأ `not recognized` بعد الإغلاق/الفتح.
-
-### التحقق
-
-افتح **PowerShell جديد**:
-```powershell
-node -v
-# المتوقع: v22.22.3
-npm -v
-# المتوقع: 10.x.x (أي 10 يُقبل)
+**الملفات الدائمة في `D:\Karta` (لا تحذفها):**
 ```
-**إذا ظهر `is not recognized`:**
-1. أغلق PowerShell وأعد فتحه.
-2. تحقق أن المسار مضاف:
+D:\Karta\karta.db                          — قاعدة SQLite ( STRICT 10 جداول, WAL )
+D:\Karta\karta.db-wal, karta.db-shm        — ملفات WAL المؤقتة
+D:\Karta\karta.pid, karta.lock             — قفل التشغيل (يملكه Node وحده)
+D:\Karta\karta.db.restore-in-progress.json — علامة الاستعادة (عند الاستعادة فقط)
+```
+
+**الإنشاء التلقائي:** عند أول تشغيل `npm start` → `server/db.js:getDB()` يستدعي `ensureDataDir()` → `fs.mkdirSync(D:\Karta,{recursive:true})` → `PRAGMA journal_mode=WAL; foreign_keys=ON; busy_timeout=5000;` → إنشاء 10 جداول `STRICT`.
+
+**أول تشغيل:** لا توجد كلمة مرور — صفحة `login.html` ستوجهك لإنشاء مسؤول (انظر أول تثبيت).
+
+**إذا كان المجلد مفقود/مقفل:** الخادم يطبع بوضوح (`server/index.js:20`):
+```
+Karta data directory "D:\Karta" is unavailable — drive not found...
+Set KARTA_DATA_DIR to an available drive. Example: $env:KARTA_DATA_DIR="E:\Karta"
+```
+ثم يخرج `1`. الحل: أنشئ القرص أو غيّر `KARTA_DATA_DIR`.
+
+---
+
+## د) التثبيت لأول مرة — خطوات متسلسلة
+
+> **تحقق مسبق:** `D:\driversystem\package.json` موجود، `D:` موجود.
+
+1. **افتح PowerShell في المشروع:** في File Explorer افتح `D:\driversystem` → انقر شريط العنوان → اكتب `powershell` → Enter. أو Shift+يمين → Open PowerShell here. تأكد:
    ```powershell
-   $env:Path -split ";" | Where-Object { $_ -like "*nodejs*" }
+   Get-Location  # يجب: D:\driversystem
+   Get-ChildItem # يجب: package.json, server, drievrsystem, windows
    ```
-   يجب أن ترى `C:\Program Files\nodejs\`.
-3. إذا لم يظهر، أعد تثبيت Node.js مع خيار **Add to PATH** محددًا.
 
-### ماذا إذا كان الإصدار خطأ؟
-```powershell
-nvm install 22.22.3   # إذا تستخدم nvm-windows
-nvm use 22.22.3
-```
-أو احذف الإصدار القديم من `Add/Remove Programs` وثبت 22.22.3.
+2. **ثبت Node.js 22.22.3** (إذا لم يكن مثبتًا):
+   - `https://nodejs.org` → Windows Installer (.msi) x64 → اترك `C:\Program Files\nodejs\` → Finish → أغلق PowerShell وأعد فتحه.
+   - تحقق:
+     ```powershell
+     node -v  # v22.22.3
+     npm -v   # 10.x
+     ```
 
----
-
-## المرحلة 4 — فتح PowerShell في مجلد المشروع الصحيح
-
-> الهدف: أن تكون داخل المجلد الذي يحتوي `package.json` مباشرة.
-
-### 3 طرق سهلة (اختر واحدة)
-
-**طريقة A — عبر شريط العنوان (الأسهل):**
-1. افتح المجلد المستخرج في File Explorer حتى ترى `package.json`.
-2. انقر في شريط العنوان العلوي (حيث مكتوب `C:\...`) → اكتب:
-   ```
-   powershell
-   ```
-   → Enter. ستُفتح PowerShell مباشرة في هذا المجلد.
-
-**طريقة B — زر يمين:**
-1. داخل المجلد، Shift+زر يمين على مساحة فارغة → **Open PowerShell window here**.
-
-**طريقة C — يدويًا:**
-1. افتح PowerShell من Start → ثم:
+3. **ثبت الاعتمادات (مرة واحدة):**
    ```powershell
-   cd "C:\Users\YourName\Desktop\driver-system"
-   # استبدل المسار بمسارك الحقيقي المحتوي على package.json
+   npm ci
+   ```
+   نجاح: `audited 70 packages in 400ms / found 0 vulnerabilities` ويُنشأ `node_modules`. أخطاء الشبكة `ECONNRESET/certificate` لا علاقة لها بـ `better-sqlite3` — المشروع لا يحتاجه (`docs/runtime.md`).
+
+4. **أنشئ اختصارات سطح المكتب (اختياري لكن موصى):**
+   - في File Explorer انقر مرتين `D:\driversystem\windows\Install-Shortcut.bat`
+   - سيُنشئ على سطح المكتب: `نظام السائقين.lnk` (يشغّل `Start-Karta.vbs`) و `إيقاف نظام السائقين.lnk` (يشغّل `Stop-Karta.vbs`) — عبر PowerShell `WScript.Shell`.
+
+5. **شغّل التطبيق لأول مرة:**
+   - **الطريقة الموصى بها (ويندوز):** انقر مرتين `نظام السائقين` على سطح المكتب. سيعمل `windows/Start-Karta.vbs` مخفيًا (بدون نافذة سوداء).
+   - **أو يدويًا:**
+     ```powershell
+     npm start
+     # أو: node server/index.js  (يستمع على 127.0.0.1 فقط)
+     ```
+
+6. **اعرف عنوانك:** في `D:\Karta\karta-launcher.log` أو في نافذة PowerShell (إذا شغلت يدويًا) سترى:
+   ```
+   Karta server listening on http://127.0.0.1:3XXXX
+   ```
+   المنفذ `3XXXX` محسوب من `D:\Karta` عبر `fnv1a %10000 +33100` (`server/config.js:getPort`). **لا تخترعه.** على `D:\Karta` الافتراضي يكون عادة `~37799` لكن احسبه عبر `windows/get-port.mjs` أو من السجل.
+
+7. **افتح المتصفح:** `http://127.0.0.1:PORT/` (مثال `http://127.0.0.1:37799/`). لا تضف `/api`.
+
+8. **أنشئ المسؤول:** أول زيارة → `login.html` → سيُطلب `POST /api/auth/setup` (مرة واحدة، يتطلب `Origin: http://127.0.0.1:PORT`): أدخل كلمة مرور قوية → `201`. الثانية → `403 already_setup`. ثم `POST /api/auth/login` → كوكي `karta_sid` (`HttpOnly SameSite=Lax Max-Age=7d`, لا `Secure` محليًا) + `csrfToken` 43 حرف.
+
+9. **تأكد:** `curl.exe http://127.0.0.1:PORT/api/health` → `{"ok":true,"db":"karta.db"}`. المتصفح يظهر "النظام المالي" بالعربية.
+
+---
+
+## هـ) التشغيل والإيقاف اليومي
+
+**التشغيل العادي:**
+- انقر `نظام السائقين` على سطح المكتب. `Start-Karta.vbs`:
+  1. يحدد `D:\Karta` (أو `KARTA_DATA_DIR`) ويتحقق `IsSafeDataDir` (يرفض `& | < > ^ " ' % !` وغيرها).
+  2. يقرأ `D:\Karta\karta.pid` ويتحقق عبر WMI `Win32_Process` (`ProcessId+$Pid` + `node.exe` + المسار الدقيق `D:\driversystem\server\index.js` + `ExecutablePath`) — إذا كان نفس النظام يعمل، يفتح المتصفح فقط ولا يبدأ جديدًا.
+  3. وإلا يشغّل `node server/index.js` مخفيًا (WindowStyle 0) ويكتب `karta.pid`/`karta.lock` (Node يملك القفل وحده).
+
+**كيف تعرف أنه يعمل:**
+- المتصفح يفتح تلقائيًا على `http://127.0.0.1:PORT`.
+- `D:\Karta\karta.pid` موجود ويحتوي رقم عملية صحيح (`1..4194303`).
+- `curl.exe http://127.0.0.1:PORT/api/health` → `200`.
+
+**الإيقاف الآمن:**
+- انقر `إيقاف نظام السائقين` على سطح المكتب (`Stop-Karta.vbs` يتحقق WMI قبل `taskkill /PID … /F` ولا يقتل عملية غير مالكة).
+- أو إذا شغلت يدويًا: `Ctrl+C` في نافذة PowerShell (الخادم يزيل `karta.pid`/`karta.lock` بعد التأكد من الملكية).
+
+**إذا كان يعمل بالفعل:** `Start-Karta` يطبع "الخادم يعمل" ويفتح المتصفح — لا تشغّل ثانية بنفس `D:\Karta` (سترى `Port XXX already in use — No fallback`).
+
+**القفل والاستعادة:** `D:\Karta\karta.lock` يُنشر ذريًا (`linkSync` + `fsync`) قبل الاستماع، مع ملف تنسيق `.karta.acquire.lock` برمز عشوائي لمنع سباق الاستعادة. عند التعطل، يبقى القفل — احذفه يدويًا فقط إذا `health` لا يستجيب وتحققت عبر `Get-CimInstance`.
+
+---
+
+## و) تحديث تثبيت موجود — هام جدًا
+
+> **لا تحذف `D:\Karta` أبدًا عند التحديث.** التحديث يستبدل **ملفات المشروع فقط**.
+
+1. **أوقف التطبيق أولًا:** انقر `إيقاف نظام السائقين` أو `Ctrl+C`. تأكد `netstat -ano | findstr :PORT` لا يظهر العملية.
+
+2. **نزّل ZIP الجديد** من `https://github.com/ahmedgalal22/driver-system` فرع `arena/0651ab05-driver-system-sqlite` (كما في فصل ب).
+
+3. **استبدل ملفات المشروع فقط:** فك ZIP إلى مجلد مؤقت (مثل `Downloads\driver-system-new`) ثم انسخ محتوياته **فوق** `D:\driversystem` (استبدال). **لا تنسخ `D:\Karta` ولا تنشئها كـ `D:\driversystem\Karta`.**
+
+   التي تُستبدل:
+   ```
+   D:\driversystem\server\
+   D:\driversystem\drievrsystem\
+   D:\driversystem\windows\
+   D:\driversystem\package.json / package-lock.json
+   docs/ , WINDOWS_BEGINNER_SETUP_GUIDE_AR.md
+   ```
+   التي **تبقى كما هي** (لا تستبدلها يدويًا):
+   ```
+   D:\Karta\karta.db (وقاعدة البيانات)
+   D:\Karta\karta.pid / karta.lock (سيُعاد إنشاؤهما)
    ```
 
-### التحقق
+4. **حدّث الاعتمادات إذا لزم:** في PowerShell داخل `D:\driversystem`:
+   ```powershell
+   npm ci
+   ```
+   فقط إذا تغيّر `package.json` (سيُعاد `node_modules`).
 
-```powershell
-Get-Location
-# يجب أن يطبع مسارك الصحيح، مثل: C:\Users\Ahmed\Desktop\driver-system
+5. **شغّل:** انقر `نظام السائقين` أو `npm start` → تأكد من `Karta server listening on http://127.0.0.1:PORT`.
 
-Get-ChildItem
-# يجب أن ترى: package.json, package-lock.json, server, drievrsystem
-```
+6. **تحقق:** افتح `http://127.0.0.1:PORT/` → سجل دخول بكلمة مرورك القديمة (لم تتغير) → البيانات (مكاتب/مركبات/إيصالات) كما هي.
 
-**إذا كنت في المكان الخطأ:**
-```powershell
-# مثال واقعي للتصحيح:
-cd ..                     # اطلع مستوى
-Get-ChildItem            # راجع الملفات
-cd .\driver-system-arena-0651ab05-driver-system
-Get-ChildItem
-```
-
-> ⚠️ لا تكتب مسارات وهمية مثل `C:\path\to\...` — استبدلها بمسارك الفعلي.
+> لا حاجة لنسخ احتياطي كإجراء روتيني، لكن **قبل التحديث الكبير** يمكنك تصدير نسخة من **Backup/Restore** داخل التطبيق (انظر الفصل التالي).
 
 ---
 
-## المرحلة 5 — تثبيت اعتماديات المشروع
+## ز) النسخ الاحتياطي والاستعادة
 
-### ما هي الاعتماديات؟
-مكتبات جاهزة (`express@4.21.2`, `cookie-parser@1.4.6` في `package.json` → `dependencies`) يحتاجها الخادم. بدونها لا يعمل.
-
-### لماذا `npm ci` وليس `npm install`؟
-- `npm ci` يقرأ `package-lock.json` حرفيًا (1828 سطر حقيقي عند `b97f495`) ويضمن نفس الإصدارات التي اختُبرت.
-- يجب تشغيله من **جذر المشروع** (حيث `package.json`).
-
-### الأمر الدقيق
-
-في نفس PowerShell (داخل مجلد المشروع):
-```powershell
-npm ci
-```
-
-**ما تراه عند النجاح:**
-```
-audited 70 packages in 400ms
-18 packages are looking for funding
-  run `npm fund` for details
-found 0 vulnerabilities
-```
-سيُنشأ مجلد `node_modules`.
-
-**كيف تعرف أنه انتهى؟** ظهور موجه الأوامر الجديد `PS C:\...>` بدون أخطاء حمراء.
-
-### ماذا إذا فشل؟
-
-| الرسالة | المعنى | الحل الآمن |
-|---|---|---|
-| `node: command not found` / `not recognized` | Node غير مثبت أو PATH مفقود | أعد المرحلة 3، أغلق PowerShell |
-| `Wrong Node version` | إصدار غير 22.22.3 | ثبت 22.22.3 |
-| `network error` / `ECONNRESET` / `certificate` | إنترنت ضعيف أو بروكسي | تحقق من الإنترنت، أغلق VPN، أعد `npm ci`، لا تغير ملفات المشروع |
-| `EACCES` / `EPERM` | لا صلاحية كتابة | لا تشغل كمسؤول إلا إذا لزم، تحقق أن المجلد ليس للقراءة فقط (خصائص المجلد) |
-
-> لا تحذف `package-lock.json` ولا تعدل `package.json` كحل سريع.
-
----
-
-## المرحلة 6 — التشغيل الأول الآمن على ويندوز
-
-> سنستخدم مجلد اختبار معزول **لا يمس بياناتك القديمة أبدًا**.
-
-### فهم `DATA_DIR`
-
-- `server/config.js`:
-  ```js
-  DATA_DIR = process.env.DATA_DIR ? path.resolve(...) : path.resolve(APPDATA || HOME, 'Karta')
-  ```
-- افتراضيًا على ويندوز: `%APPDATA%\Karta` → `C:\Users\<you>\AppData\Roaming\Karta`
-- فيها: `karta.db` (قاعدة البيانات)، `karta.db-wal`/`-shm` (ملفات WAL)، `karta.db.restore-in-progress.json` (علامة الاستعادة).
-- SQLite يُنشئها تلقائيًا عند أول `getDB()` (`PRAGMA journal_mode=WAL; foreign_keys=ON; busy_timeout=5000`).
-
-**لن نحذف `%APPDATA%\Karta`.** سننشئ مجلد اختبار:
-
-### إنشاء مجلد الاختبار
-
-في PowerShell:
-```powershell
-mkdir C:\Karta-Windows-Test -Force
-```
-
-### ضبط متغير البيئة
-
-في **نفس نافذة PowerShell** التي ستشغل الخادم:
-```powershell
-$env:DATA_DIR = "C:\Karta-Windows-Test"
-$env:PORT = ""   # اتركه فارغًا ليتحدد تلقائيًا (Port = 33100 + fnv1a(DATA_DIR)%10000)
-# تحقق:
-echo $env:DATA_DIR
-# يجب أن يطبع: C:\Karta-Windows-Test
-```
-
-> ملاحظة: `$env:DATA_DIR` يبقى فقط لهذه الجلسة. إذا فتحت PowerShell جديدة، أعد الأمر.
-
-### أمر التشغيل المحقق (من `package.json`)
-
-```powershell
-npm start
-# مطابق لـ: npm run dev  أو  node server/index.js
-```
-
-**لا تخترع أوامر مثل `ng serve` أو `npm run serve`.**
-
-### ما تتوقع رؤيته
-
-```
-(node:xxxx) ExperimentalWarning: SQLite is an experimental feature and might change at any time
-Karta server listening on http://127.0.0.1:XXXXX
-DATA_DIR=C:\Karta-Windows-Test
-```
-- `ExperimentalWarning` طبيعي — `node:sqlite` تجريبي منذ 22.5.0 (`docs/runtime.md`) ومستقر للاستخدام.
-- السطر الثاني هو **عنوانك الفعلي**. انسخه — كل شيء يعتمد عليه. المنفذ `XXXXX` يُحسب من `C:\Karta-Windows-Test` (عادة بين `33100-43100`، مثل `37799` في الاختبار). **لا تخترع رقم منفذ.**
-- `DATA_DIR` يجب أن يكون `C:\Karta-Windows-Test` — إذا ظهر `%APPDATA%`، فالمتغير لم يُضبط قبل التشغيل.
-
-### كيف تتجنب استخدام بيانات قديمة؟
-
-راجع السطر `DATA_DIR=`. إذا ظل `C:\Karta-Windows-Test`، فأنت معزول. إبقاء الخادم يعمل يمنع قفل الملفات — لا تفتح نسختين بنفس `DATA_DIR` (سترى `Port already in use ... No fallback` من `server/index.js:20`).
-
-**اترك هذه النافذة مفتوحة** — إغلاقها يوقف الخادم.
-
----
-
-## المرحلة 7 — التأكد أن الخادم يعمل
-
-**لماذا نافذتان؟** نافذة تشغيل الخادم لا تستجيب لأوامر أثناء التشغيل؛ نحتاج نافذة ثانية للاختبار.
-
-1. افتح PowerShell **ثانية** (Start → PowerShell) — لا تغلق الأولى.
-2. جرب نقطة الصحة المحققة (`server/app.js:27` — مسموحة حتى أثناء الاستعادة):
-
-```powershell
-curl.exe http://127.0.0.1:XXXXX/api/health
-```
-- استبدل `XXXXX` بالرقم من سطر `Karta server listening ...`
-- **استخدم `curl.exe`** وليس `curl` (الذي هو alias لـ `Invoke-WebRequest` ويعطي HTML).
-
-**المتوقع:**
+**إنشاء نسخة:** داخل التطبيق → **النسخ الاحتياطي** → **تصدير**. الخادم (`server/routes/backup.js POST /api/backup/export` يتطلب `Origin`+`CSRF`) ينشئ JSON:
 ```json
-{"ok":true,"db":"karta.db"}
+{
+  "_meta": { "formatVersion":2, "entryFormat":"key-value-v1", "storeNames":[...10 stores...], "recordCounts":{...}, "tableHashes":{...SHA-256...} },
+  "stores": { "adminCredentials":[...], "vehicles":[], ... }
+}
 ```
+يحفظه المتصفح كملف (عادة في `Downloads`). احتفظ به.
 
-**بديل PowerShell الأصلي:**
-```powershell
-Invoke-RestMethod http://127.0.0.1:XXXXX/api/health | ConvertTo-Json
-```
+**الاستعادة:** **النسخ الاحتياطي** → **استعادة** → اختر ملف JSON → `POST /api/backup/restore` (يتطلب `Origin`+`CSRF`). الخادم يفحص:
+- `formatVersion==2`, `entryFormat=="key-value-v1"`, `storeNames` كاملة (10), `recordCounts` تطابق الطول، كل عمود مسموح (`validateColumn` ضد `SCHEMA_COLUMNS`), `admin id=admin` واحد, `password_hash` بصيغة `scrypt$N=16384$r=8$p=5$…`, `tableHashes` مطابقة إن وجدت — وإلا `backup hash mismatch`.
 
-**أخطاء شائعة:**
-- `Could not connect` → الخادم لم يبدأ أو المنفذ خطأ. تحقق من سطر `listening` وراجع `netstat -ano | findstr :XXXXX`.
-- `{"ok":false}` → قاعدة البيانات لم تُفتح؛ راجع `C:\Karta-Windows-Test` صلاحيات الكتابة.
-- استخدام `localhost` بدل `127.0.0.1` — المشروع يستمع على `127.0.0.1` حصريًا (`server/index.js:14`).
+**السلامة:** الاستعادة تكتب علامة `D:\Karta\karta.db.restore-in-progress.json` (`pending` + `preRestore` counts/hashes) ثم **معاملة واحدة** `BEGIN IMMEDIATE` داخل `karta.db`. أثناء `pending` كل مسارات الأعمال تُرجع `503 restore_in_progress` (`restoreGuard` يسمح فقط `/api/backup/*`, `/api/health`, `/api/auth/status/csrf`). عند النجاح تكتب `gone` ثم `unlink` وتعيد الخدمة؛ عند الفشل تتحقق من الأصل (`integrity_check=ok`, `foreign_key_check=0`, counts/hashes) وتكتب `verified_rollback` ثم تحذف العلامة (انظر `docs/recovery.md`). **لا يُعد بـ ROLLBACK بدون تحقق.**
 
-إذا نجحت `health`، الخادم يعمل على ويندوز بشكل صحيح.
+**احتياطات:** قبل الاستعادة أوقف التعديلات، لا تقاطع بـ `Ctrl+C` حتى `200 {ok:true}` أو `503 verifiedRollback` أو `500` مع رسالة.
 
 ---
 
-## المرحلة 8 — فتح التطبيق في المتصفح
+## ح) استكشاف الأخطاء — حالات حقيقية
 
-1. في المتصفح، افتح نفس العنوان:
-   ```
-   http://127.0.0.1:XXXXX/
-   ```
-   (لا تضف `/api` — ذلك للواجهة البرمجية فقط).
+| المشكلة | كيف تعرفها | الحل الآمن |
+|---|---|---|
+| **لا يبدأ** | لا سطر `listening`, `health` يفشل `Could not connect` | تحقق `node -v` `v22.22.3`, `Get-Location` يحوي `package.json`, `npm ci` تم، `D:` موجود |
+| **المنفذ مشغول** | `Port XXX already in use — No fallback` | نسخة تعمل بنفس `D:\Karta`: `netstat -ano | findstr :PORT` → `taskkill /PID <PID> /F` أو غيّر `KARTA_DATA_DIR` |
+| **يعمل بالفعل** | `Start-Karta` يفتح المتصفح فقط | طبيعي — استخدم المتصفح، لا تشغّل ثانية |
+| **قاعدة مقفلة** | `EBUSY/EPERM` أو `karta.db-wal` مقفل | لا تفتح `karta.db` ببرنامج خارجي أثناء التشغيل؛ أوقف بـ `Ctrl+C`/`Stop-Karta` ثم أعد `npm start` (`db.js busy_timeout=5000 WAL`) |
+| **اعتمادات ناقصة** | `node:internal/modules ... ERR_MODULE_NOT_FOUND express` | كنت خارج `D:\driversystem` أو لم تنفذ `npm ci` — عد للمسار الصحيح |
+| **كلمة مرور خاطئة** | `401` login | تأكد من `setup` تم مرة واحدة؛ الجلسات تُحذف عند إعادة التشغيل (Map في الذاكرة 7أيام) — أعد `login` |
+| **المشغل يرفض المسار** | `مسار البيانات غير آمن` مع رموز `&|<>^"'%!` | استخدم `D:\Karta` أو `E:\Karta` بسيط بدون رموز |
+| **Backup مرفوض** | `backup hash mismatch`/`column invalid` | الملف تالف/من إصدار قديم — استخدم تصدير v2 الحديث |
+| **Restore يبقى 503** | `restore_in_progress` بعد إعادة التشغيل | افحص `D:\Karta\karta.db.restore-in-progress.json` — لا تحذفه قبل التحقق (`docs/recovery.md`) → `sqlite3 … "PRAGMA integrity_check"` |
 
-2. **أول مرة:** سترى `drievrsystem/index.html` بالعربية (عنوان "النظام المالي")، وربما صفحة تسجيل دخول (`login.html`) إذا لم يكن هناك مسؤول.
-
-3. **المصادقة المحققة** (`server/routes/auth.js` + `server/auth/store.js`):
-   - `POST /api/auth/setup` (مرة واحدة فقط، يتطلب `Origin`): إنشاء كلمة مرور أولى → `201 {ok:true}`، الثانية → `403 already_setup`.
-   - `POST /api/auth/login` (يتطلب `Origin`): إرسال كلمة المرور → `200 {authenticated:true, csrfToken:"43-char"}` + كوكي `karta_sid` (`HttpOnly; SameSite=Lax; Max-Age=604800`، لا `Secure`، تُخزن في Map بالذاكرة لمدة 7 أيام).
-   - كل عملية تغيير (`POST/PUT/DELETE` على offices/vehicles/drivers/receipts/backup) تتطلب `Origin: http://127.0.0.1:XXXXX` + `X-CSRF-Token: <43-char>` (`server/middleware/origin.js`, `csrf.js`). إذا نسيت الهيدر سترى `403 origin` أو `csrf`.
-   - لا توجد كلمة مرور افتراضية مُتحققّة — أنشئها أنت في `setup`. لا تخمن `admin123`.
-
-4. **فحوص آمنة الآن:**
-   - إنشاء مسؤول و تسجيل دخول/خروج.
-   - النظر إلى الصفحات — لا تختبر استعادة نسخة الآن.
-
-**إذا ظهر خطأ في المتصفح:** افحص Network (F12) → `health` يجب أن يكون `200`. إذا كان الخادم يعمل، أعد تحميل `http://127.0.0.1:XXXXX/` بدون كاش (`Ctrl+F5`).
+> **لا تحذف `D:\Karta\karta.db` أو `D:\Karta` كحل عام.**
 
 ---
 
-## المرحلة 9 — إيقاف الخادم بأمان
+## ط) الأمان وحماية البيانات
 
-- **الإيقاف:** في نافذة التشغيل (الأولى)، اضغط `Ctrl+C`.
-- **التأكد:** ستظهر رسالة توقف وسيعود الموجه `PS>`. `netstat` لن يظهر المنفذ.
-- إغلاق المتصفح **لا يوقف** الخادم — يجب `Ctrl+C`.
-- لإعادة التشغيل لاحقًا:
-  ```powershell
-  cd C:\path\to\driver-system
-  $env:DATA_DIR = "C:\Karta-Windows-Test"
-  npm start
-  ```
-- **لا تقاطع الاستعادة:** إذا كنت تستعيد نسخة، لا تضغط `Ctrl+C` حتى تظهر `200 {ok:true}` أو `500 verifiedRollback`.
+- أبق `D:\Karta` سليمًا — لا تشاركه عبر الشبكة، لا تفتح `karta.db` ببرامج أخرى أثناء التشغيل.
+- احمِ `karta_sid` (كوكي `HttpOnly SameSite=Lax`) وكلمة مرور المسؤول (`scrypt N=16384 r=8 p=5` مشفرة في `adminCredentials`).
+- لا تعرّض الخادم للإنترنت — هو `127.0.0.1` فقط (`server/index.js:337 exclusive:true`). الوصول الخارجي يحتاج وكيل عكسي آمن غير موثّق.
+- تعامل مع ملفات النسخ بحذر (تحتوي كل البيانات) — احذفها بعد نقل آمن.
+- أوقف التطبيق (`Stop-Karta`/`Ctrl+C`) قبل استبدال `D:\driversystem` — إغلاق المتصفح لا يكفي.
 
 ---
 
-## المرحلة 10 — استكشاف الأخطاء (حالات حقيقية)
+## ي) إزالة أو إعادة التثبيت
 
-### 1. `node` is not recognized
-**تعرفه:** PowerShell يطبع `The term 'node' is not recognized`.
-**المعنى:** Node غير مثبت أو PATH مفقود.
-**الحل:** أغلق PowerShell، ثبت من `nodejs.org` مع `Add to PATH` محددًا، أعد فتح PowerShell، جرّب `node -v`.
-**إذا فشل:** `where.exe node` يجب أن يشير لـ `C:\Program Files\nodejs\node.exe`.
-
-### 2. `npm` is not recognized
-نفس الحل — يأتي مع Node.
-
-### 3. إصدار Node خاطئ (مثلاً `v20.x` أو `v18.x`)
-**تعرفه:** `node -v` لا يطبع `v22.22.3`.
-**الحل:** ثبت 22.22.3 أو `nvm use 22.22.3`. `engineStrict=false` لن يمنع التشغيل لكن WAL/FK اختُبرت فقط على 22.22.3 (`docs/runtime.md`).
-
-### 4. `npm ci` fails
-**تعرفه:** `npm ERR!` أحمر.
-**الحل:** تأكد أنك في مجلد `package.json` (`Get-ChildItem` يظهره)، تحقق من الإنترنت، أعد المحاولة. لا تغير `package.json`.
-
-### 5. Certificate / Network Errors (`unable to verify first certificate`, `ECONNRESET`)
-**تعرفه:** أثناء `npm ci` أو محاولة تثبيت `better-sqlite3` القديم.
-**الحل:** المشروع **لا يحتاج** `better-sqlite3` — `node:sqlite` مدمج. لا تحاول تثبيته يدويًا (موضح في `docs/runtime.md` فشل `FetchError nodejs.org/.../node-v22.22.3-headers.tar.gz`). فقط `npm ci`.
-
-### 6. PowerShell في مجلد خاطئ
-**تعرفه:** `npm ci` يقول `could not read package.json`.
-**الحل:** `Get-Location` → تصحيح `cd "C:\...\driver-system"` حيث `package.json` موجود.
-
-### 7. `package.json` cannot be found
-نفس أعلاه — تأكد من فك ZIP حتى عمق صحيح.
-
-### 8. Port already in use (`EADDRINUSE`)
-**تعرفه:** `Port XXXX already in use — another Karta instance ... No fallback.`
-**الحل:** نسخة أخرى تعمل بنفس `DATA_DIR` (نفس المنفذ). `netstat -ano | findstr :XXXXX` → `taskkill /PID <PID> /F`، أو اختبر بمنفذ جديد:
-```powershell
-$env:DATA_DIR = "C:\Karta-Windows-Test-2"
-npm start
-```
-أو ` $env:PORT=43111; npm start` (مؤكد في `server/config.js:16`).
-
-### 9. Server starts but browser cannot connect
-**تعرفه:** `health` يفشل `Could not connect`.
-**الحل:** تأكد من نسخ المنفذ من `Karta server listening ...`، استخدم `curl.exe` وليس alias، تحقق من جدار حماية ويندوز للسماح لـ Node على `127.0.0.1`.
-
-### 10. Health endpoint fails (`500`)
-**تعرفه:** `{"ok":false}`.
-**الحل:** قاعدة البيانات لم تُفتح — تحقق من `dir C:\Karta-Windows-Test` قابل للكتابة؛ `icacls` يجب أن يسمح للمستخدم.
-
-### 11. SQLite cannot be opened / WAL files locked
-**تعرفه:** `EBUSY`/`EPERM` عند بداية التشغيل، `karta.db-wal` يبقى مقفل.
-**الحل:** `server/db.js` يستخدم `busy_timeout=5000` و `WAL`. لا تفتح `karta.db` ببرنامج خارجي أثناء تشغيل الخادم. أوقف الخادم بـ `Ctrl+C` ثم `dir` — `closeDB()` يحرر القفل متزامنًا على ويندوز (`server/utils/sqliteCompat.js` يعالج إعادة المحاولة 6 مرات). لا تحذف WAL يدويًا.
-
-### 12. Authentication error (`401 auth` / `403 origin/csrf`)
-**تعرفه:** `{"code":"auth"}` بعد محاولة إنشاء مكتب.
-**الحل:** سجل دخولك — عمليات `POST /api/offices`, `vehicles`, `owners`, `drivers`, `receipts`, `backup` تحتاج كوكي `karta_sid` + هيدر `Origin: http://127.0.0.1:XXXXX` + `X-CSRF-Token: <43-char>` (`server/middleware/*`). أعد تسجيل الدخول؛ الجلسات تُحذف عند إعادة التشغيل (Map في الذاكرة).
-
-> لا تحذف `karta.db` أو `%APPDATA%\Karta` كحل عام لمشكلة مصادقة.
+- **إزالة البرنامج:** حذف `D:\driversystem` (وفك اختصارات سطح المكتب) — **لا يحذف `D:\Karta`** تلقائيًا. بياناتك تبقى.
+- **إعادة التثبيت:** أعد فك ZIP إلى `D:\driversystem` + `npm ci` → شغّل — سيقرأ `D:\Karta` القديم فورًا.
+- **حذف البيانات نهائيًا (اختياري وخطير):** فقط إذا أردت البدء من صفر — أوقف الخادم ثم احذف **يدويًا** `D:\Karta` كاملًا (سيُعاد إنشاؤه فارغًا في التشغيل التالي). لا توجد واجهة داخل التطبيق لحذف كل البيانات.
 
 ---
 
-## المرحلة 11 — بيئة اختبار آمنة وحماية البيانات
+## التحقق السريع بعد التثبيت
 
-- هذا الدليل **اختبار دخان** أولي معزول، ليس ترحيل إنتاج.
-- نستخدم `C:\Karta-Windows-Test` مع ` $env:DATA_DIR = "C:\Karta-Windows-Test"` — كل قاعدة بيانات وعلامة استعادة معزولة. تحقق قبل التشغيل:
-  ```powershell
-  echo $env:DATA_DIR
-  ```
-  يجب أن يطبع `C:\Karta-Windows-Test`. إذا كان فارغًا، سيستخدم `%APPDATA%\Karta` الافتراضي.
-- **لا تحذف أبدًا `C:\Users\<you>\AppData\Roaming\Karta` أو أي `karta.db` موجود.** لا تحذف `karta.db-wal`/`-shm` منفصلين.
-- لا تستبدل أو تعيد ضبط قاعدة بيانات حالية كإجراء استكشاف عادي.
-- تجنب أثناء الاختبار الأول: تشغيل نسختين بنفس `DATA_DIR`، إيقاف قسري أثناء استعادة، أو بناء نسخة تالفة يدويًا (الاختبارات الآمنة تأتي في مرحلة 2 المنفصلة).
-- هذا الدليل لا يثبت كل ميزة ويندوز — فقط أن التثبيت والتشغيل والصحة تعمل على ويندوز.
+- [ ] نُزّل من `.../tree/arena/0651ab05-driver-system-sqlite` (ليس `main`)
+- [ ] فك إلى `D:\driversystem` وترى `package.json`
+- [ ] `node -v → v22.22.3`
+- [ ] `npm ci → 0 vulnerabilities`
+- [ ] `D:\Karta\karta.db` أُنشئ بعد أول `npm start` (وليس في `%APPDATA%`)
+- [ ] `Karta server listening on http://127.0.0.1:PORT`
+- [ ] `curl.exe http://127.0.0.1:PORT/api/health → {"ok":true,"db":"karta.db"}`
+- [ ] المتصفح `http://127.0.0.1:PORT/` يظهر النظام المالي
+- [ ] `Ctrl+C`/`إيقاف` يوقف، ويمكن إعادة التشغيل بنفس `D:\Karta`
 
----
-
-## المرحلة 12 — قائمة التحقق النهائية
-
-- [ ] تم التنزيل من https://github.com/ahmedgalal22/driver-system فرع `arena/0651ab05-driver-system`
-- [ ] تم فك ZIP ورؤية `package.json` في جذر المشروع
-- [ ] `node -v` → `v22.22.3` و `npm -v` تعمل
-- [ ] `npm ci` نجح (0 vulnerabilities)
-- [ ] `mkdir C:\Karta-Windows-Test` موجود
-- [ ] `$env:DATA_DIR = "C:\Karta-Windows-Test"` قبل `npm start`
-- [ ] الخادم يطبع `Karta server listening on http://127.0.0.1:XXXXX` و `DATA_DIR=C:\Karta-Windows-Test`
-- [ ] `curl.exe http://127.0.0.1:XXXXX/api/health` → `{"ok":true,"db":"karta.db"}`
-- [ ] المتصفح يفتح `http://127.0.0.1:XXXXX/` ويظهر النظام المالي
-- [ ] `C:\Karta-Windows-Test\karta.db` موجود و `%APPDATA%\Karta` لم يتغير
-- [ ] `Ctrl+C` يوقف الخادم ويمكن إعادة `npm start` مع نفس `DATA_DIR`
-
-إذا اجتزت كلها، أرسل نتائج المرحلة 1 وسنرسل المرحلة 2 (setup/login، السائقون/المركبات/المكاتب، إيصال مع عمود `"add"`، رصيد، تصدير/استعادة آمنة، إعادة تشغيل مع فحص `docs/recovery.md` `karta.db.restore-in-progress.json`).
+> **مراجع:** `server/config.js` (المنفذ والمسار), `server/index.js` (التشغيل والقفل), `server/db.js` (WAL/FK), `windows/Start-Karta.vbs`, `windows/Stop-Karta.vbs`, `windows/Install-Shortcut.bat`, `docs/runtime.md`, `docs/recovery.md`.
 
 > **رابط الدليل بعد الرفع:**  
-> `https://github.com/ahmedgalal22/driver-system/blob/arena/0651ab05-driver-system/WINDOWS_BEGINNER_SETUP_GUIDE_AR.md`
-
+> `https://github.com/ahmedgalal22/driver-system/blob/arena/0651ab05-driver-system-sqlite/WINDOWS_BEGINNER_SETUP_GUIDE_AR.md`
