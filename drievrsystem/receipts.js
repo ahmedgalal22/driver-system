@@ -1884,7 +1884,7 @@ function attachRowCalculation(row) {
   function setDL(id, values) {
     let dl = document.getElementById(id);
     if (!dl) { dl = document.createElement('datalist'); dl.id = id; document.body.appendChild(dl); }
-    dl.innerHTML = values.map(v => `<option value="${v}"></option>`).join('');
+    dl.innerHTML = values.map(v => `<option value="${_escapeOfficeOption(v)}"></option>`).join('');
   }
 
   if (officeInp) {
