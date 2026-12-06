@@ -377,7 +377,7 @@ function _openEditModal(id, kind, currentNumber) {
   if (titleEl) titleEl.textContent = '✏️ تعديل مركبة';
 
   const tbody = document.getElementById('addModalRows');
-  if (tbody) tbody.innerHTML = `<tr><td><input type="text" class="input input-sm add-m-vehicle-number" placeholder="رقم المركبة" value="${currentNumber || ''}"></td><td></td></tr>`;
+  if (tbody) tbody.innerHTML = `<tr><td><input type="text" class="input input-sm add-m-vehicle-number" placeholder="رقم المركبة" value="${esc(currentNumber || '')}"></td><td></td></tr>`;
 
   const msg = document.getElementById('addModalMsg');
   if (msg) { msg.textContent = ''; msg.classList.remove('is-visible'); }
@@ -1424,6 +1424,15 @@ function _escapeMaintenanceText(value) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function esc(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 function _isActiveMaintenanceEntry(entry) {
