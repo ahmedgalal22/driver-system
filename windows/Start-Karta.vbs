@@ -162,37 +162,48 @@ safeLog = """" & logFile & """"
 ' IsSafeDataDir يمنع رموز الحقن (& | < > ^ " ' % ! ` ; $ ( ) [ ] { } * ? = + ,) لذلك dataDir آمن للتضمين
 cmdStr = "cmd /S /C """ & "set ""KARTA_DATA_DIR=" & dataDir & """ && " & safeNode & " " & safeScript & " >> " & safeLog & " 2>&1"""
 
-' إعداد Win32_ProcessStartup لإخفاء نافذة CMD (ShowWindow=0) — تحقق قبل الاعتماد
-Dim startupObj
+' الاتصال بمساحة WMI القياسية ثم الحصول على الكلاسات عبر SWbemServices.Get
+Dim wmi, processClass, ret, newPid, startupObj, procStartupClass
 Set startupObj = Nothing
 On Error Resume Next
-Dim procStartupClass
-Set procStartupClass = GetObject("winmgmts:\\.\root\\cimv2:Win32_ProcessStartup")
+Set wmi = GetObject("winmgmts:\\\\.\\root\\cimv2")
+If Err.Number <> 0 Then
+    Dim wmiConnectError
+    wmiConnectError = "رقم الخطأ: " & Err.Number & vbCrLf & "التفاصيل: " & Err.Description
+    Err.Clear
+    On Error GoTo 0
+    MsgBox "تعذر الاتصال بمساحة WMI root\\cimv2 لبدء الخادم:" & vbCrLf & wmiConnectError, vbCritical, "خطأ - نظام السائقين"
+    WScript.Quit 1
+End If
+
+' إعداد Win32_ProcessStartup لإخفاء نافذة CMD؛ إذا تعذر، تابع بالقيم الافتراضية
+Set procStartupClass = wmi.Get("Win32_ProcessStartup")
 If Err.Number = 0 Then
     Set startupObj = procStartupClass.SpawnInstance_
     If Err.Number = 0 Then
         startupObj.ShowWindow = 0
-        If Err.Number <> 0 Then
-            Set startupObj = Nothing
-        End If
+        If Err.Number <> 0 Then Set startupObj = Nothing
     Else
         Set startupObj = Nothing
     End If
 Else
+    Err.Clear
     Set startupObj = Nothing
 End If
-On Error GoTo 0
 
-On Error Resume Next
-Set wmi = GetObject("winmgmts:\\.\root\\cimv2:Win32_Process")
+' الحصول على كلاس Win32_Process بالطريقة القياسية ثم إنشاء العملية
+Set processClass = wmi.Get("Win32_Process")
 If Err.Number <> 0 Then
-    MsgBox "تعذر الاتصال بخدمة WMI لبدء الخادم:" & vbCrLf & Err.Description & vbCrLf & vbCrLf & _
-           "شغل المشغل كمسؤول أو أعد تشغيل Windows.", vbCritical, "خطأ - نظام السائقين"
+    Dim wmiClassError
+    wmiClassError = "رقم الخطأ: " & Err.Number & vbCrLf & "التفاصيل: " & Err.Description
+    Err.Clear
+    On Error GoTo 0
+    MsgBox "تعذر الحصول على كلاس Win32_Process:" & vbCrLf & wmiClassError, vbCritical, "خطأ - نظام السائقين"
     WScript.Quit 1
 End If
 On Error GoTo 0
 
-ret = wmi.Create(cmdStr, Null, startupObj, newPid)
+ret = processClass.Create(cmdStr, Null, startupObj, newPid)
 If ret <> 0 Then
     MsgBox "فشل تشغيل الخادم (رمز " & ret & "). راجع: " & logFile, vbCritical, "خطأ - نظام السائقين"
     WScript.Quit 1
