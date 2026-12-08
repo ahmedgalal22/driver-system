@@ -163,7 +163,7 @@ safeLog = """" & logFile & """"
 cmdStr = "cmd /S /C """ & "set ""KARTA_DATA_DIR=" & dataDir & """ && " & safeNode & " " & safeScript & " >> " & safeLog & " 2>&1"""
 
 ' الاتصال بمساحة WMI القياسية ثم الحصول على الكلاسات عبر SWbemServices.Get
-Dim wmi, processClass, ret, newPid, startupObj, procStartupClass
+Dim processClass, startupObj, procStartupClass
 Set startupObj = Nothing
 On Error Resume Next
 Set wmi = GetObject("winmgmts:\\.\root\cimv2")
