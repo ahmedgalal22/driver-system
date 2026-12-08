@@ -166,13 +166,13 @@ cmdStr = "cmd /S /C """ & "set ""KARTA_DATA_DIR=" & dataDir & """ && " & safeNod
 Dim wmi, processClass, ret, newPid, startupObj, procStartupClass
 Set startupObj = Nothing
 On Error Resume Next
-Set wmi = GetObject("winmgmts:\\\\.\\root\\cimv2")
+Set wmi = GetObject("winmgmts:\\.\root\cimv2")
 If Err.Number <> 0 Then
     Dim wmiConnectError
     wmiConnectError = "رقم الخطأ: " & Err.Number & vbCrLf & "التفاصيل: " & Err.Description
     Err.Clear
     On Error GoTo 0
-    MsgBox "تعذر الاتصال بمساحة WMI root\\cimv2 لبدء الخادم:" & vbCrLf & wmiConnectError, vbCritical, "خطأ - نظام السائقين"
+    MsgBox "تعذر الاتصال بمساحة WMI root\cimv2 لبدء الخادم:" & vbCrLf & wmiConnectError, vbCritical, "خطأ - نظام السائقين"
     WScript.Quit 1
 End If
 
