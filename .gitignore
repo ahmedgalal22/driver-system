@@ -8,3 +8,15 @@ karta.db-*
 *.sqlite3
 .DS_Store
 /tmp/
+
+# Electron packaging output
+dist/
+out/
+
+# Electron resources - bundled Node sidecar (must be present for packaged build)
+resources/node/node.exe
+resources/node/node
+
+# Electron unpacked/tmp
+*.log
+.electron-builder.env

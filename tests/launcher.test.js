@@ -231,29 +231,36 @@ describe('Windows launcher — silent start, single-instance, stop, persistence'
     } finally { fs.rmSync(dir,{recursive:true,force:true}); }
   });
 
-  it('launcher files contain hidden run (0) and Arabic messages and PID handling', ()=>{
-    const startVbs=fs.readFileSync('windows/Start-Karta.vbs','utf8');
-    assert.ok(startVbs.includes('WScript.Shell'), 'uses WScript.Shell');
-    assert.ok(startVbs.includes(', 0, False') || startVbs.includes(',0,'), 'hidden run (0) for no visible window');
-    assert.ok(startVbs.includes('karta.pid'), 'handles PID file');
-    assert.ok(startVbs.includes('نظام السائقين') || startVbs.includes('نظام'), 'Arabic messages');
-    assert.ok(startVbs.includes('Win32_Process') || startVbs.includes('tasklist'), 'prevents duplicate via WMI ownership verification');
-    assert.ok(startVbs.includes('health') || startVbs.includes('api/health'), 'waits for health');
-    assert.ok(startVbs.includes('start """"') || startVbs.includes('start'), 'opens browser');
-
-    const stopVbs=fs.readFileSync('windows/Stop-Karta.vbs','utf8');
-    assert.ok(stopVbs.includes('karta.pid'), 'stop reads PID');
-    assert.ok(stopVbs.includes('taskkill'), 'stop uses taskkill');
-    assert.ok(stopVbs.includes('تم إيقاف'), 'Arabic success message');
+  it('Electron launcher replaces VBS — native window, single-instance, PID handling', ()=>{
+    // VBS launchers removed per Electron migration — verify Electron files exist
+    assert.ok(!fs.existsSync('windows/Start-Karta.vbs'), 'Start-Karta.vbs removed (Electron sole entry)');
+    assert.ok(!fs.existsSync('windows/Stop-Karta.vbs'), 'Stop-Karta.vbs removed');
+    assert.ok(!fs.existsSync('windows/Install-Shortcut.bat'), 'Install-Shortcut.bat removed');
+    assert.ok(!fs.existsSync('windows/README_AR.md'), 'README_AR.md removed (replaced by WINDOWS guide)');
 
     const getPort=fs.readFileSync('windows/get-port.mjs','utf8');
-    assert.ok(getPort.includes('PORT'), 'get-port helper prints PORT');
+    assert.ok(getPort.includes('PORT'), 'get-port helper still prints PORT');
 
-    const installBat=fs.readFileSync('windows/Install-Shortcut.bat','utf8');
-    assert.ok(installBat.includes('نظام السائقين'), 'install creates Arabic shortcut');
-    assert.ok(installBat.includes('WScript.Shell'), 'install uses WScript.Shell');
-    assert.ok(installBat.includes('إيقاف نظام السائقين'), 'install creates stop shortcut');
+    // Electron main entry
+    const main = fs.readFileSync('electron/main.js','utf8');
+    assert.ok(main.includes('app.requestSingleInstanceLock'), 'uses single-instance lock');
+    assert.ok(main.includes('BrowserWindow'), 'creates BrowserWindow');
+    assert.ok(main.includes('contextIsolation'), 'sets contextIsolation');
+    assert.ok(main.includes('karta.pid') || main.includes('PID_PATH') || main.includes('backend'), 'handles backend lifecycle');
+    assert.ok(main.includes('نظام السائقين') || main.includes('APP_NAME'), 'Arabic app name');
+    assert.ok(main.includes('waitForBackendReady') || main.includes('/api/health'), 'waits for health');
+    assert.ok(main.includes('shell.openExternal') || main.includes('setWindowOpenHandler'), 'handles external navigation');
 
-    assert.ok(fs.existsSync('windows/README_AR.md'), 'README_AR exists');
+    const preload = fs.readFileSync('electron/preload.js','utf8');
+    assert.ok(preload.includes('contextBridge'), 'preload uses contextBridge');
+    assert.ok(preload.includes('karta:getInfo') || preload.includes('karta:print'), 'exposes minimal IPC');
+
+    const guide = fs.readFileSync('WINDOWS_BEGINNER_SETUP_GUIDE_AR.md','utf8');
+    assert.ok(guide.includes('Electron') || guide.includes('Karta Setup'), 'guide updated for Electron installer');
+
+    const pkg = JSON.parse(fs.readFileSync('package.json','utf8'));
+    assert.ok(pkg.build && pkg.build.win && pkg.build.win.target, 'package.json has electron-builder win target');
+    assert.ok(pkg.build.appId === 'com.karta.driver-system', 'appId set');
+    assert.ok(fs.existsSync('build/icon.ico') || fs.existsSync('build/icon.png'), 'icon exists for packaging');
   });
 });

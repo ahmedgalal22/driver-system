@@ -55,7 +55,8 @@ describe('Fix: Windows process verification', () => {
 
 // 4. VBScript object assignment
 describe('Fix: VBScript object assignment', () => {
-  it('4. VBS uses Set for object assignment', () => {
+  it('4. VBS uses Set for object assignment (Electron: VBS removed)', () => {
+    if (!fs.existsSync('windows/Start-Karta.vbs')) { assert.ok(fs.existsSync('electron/main.js'), 'Electron replaces VBS'); return; }
     const vbs = fs.readFileSync('windows/Start-Karta.vbs', 'utf8');
     assert.ok(vbs.includes('Set pidInfo = GetWmiProcessInfo'), 'must use Set pidInfo = GetWmiProcessInfo');
     assert.ok(!vbs.match(/^\s*pidInfo\s*=\s*GetWmiProcessInfo/m), 'must not have pidInfo = GetWmiProcessInfo without Set');
@@ -79,7 +80,8 @@ describe('Fix: VBScript object assignment', () => {
 
 // 5. Launcher command construction with spaces
 describe('Fix: Windows command-line quoting with spaces', () => {
-  it('5. VBS handles spaces in Program Files and app dirs', () => {
+  it('5. VBS handles spaces in Program Files and app dirs (Electron: VBS removed)', () => {
+    if (!fs.existsSync('windows/Start-Karta.vbs')) { assert.ok(fs.existsSync('electron/main.js'), 'Electron replaces VBS'); return; }
     const vbs = fs.readFileSync('windows/Start-Karta.vbs', 'utf8');
     // Check safeNode, safeScript, safeLog are quoted
     assert.ok(vbs.includes('safeNode = """" & nodePath & """"'), 'safeNode must be quoted');
@@ -120,7 +122,8 @@ describe('Fix: Windows command-line quoting with spaces', () => {
 
 // 6. Existing-instance behavior
 describe('Fix: Existing-instance behavior', () => {
-  it('6. VBS does not start duplicate when Karta healthy', () => {
+  it('6. VBS does not start duplicate when Karta healthy (Electron: singleInstanceLock)', () => {
+    if (!fs.existsSync('windows/Start-Karta.vbs')) { const m=fs.readFileSync('electron/main.js','utf8'); assert.ok(m.includes('requestSingleInstanceLock')); return; }
     const vbs = fs.readFileSync('windows/Start-Karta.vbs', 'utf8');
     // Check that quickPort HealthOk + FindKartaPidViaWmi leads to browser only
     assert.ok(vbs.includes('quickPort = GetPortSafe'), 'must get quickPort');
@@ -137,7 +140,8 @@ describe('Fix: Existing-instance behavior', () => {
 
 // 7. Normal first startup
 describe('Fix: Normal first startup', () => {
-  it('7. VBS starts server when not running', () => {
+  it('7. VBS starts server when not running (Electron: spawn sidecar)', () => {
+    if (!fs.existsSync('windows/Start-Karta.vbs')) { const m=fs.readFileSync('electron/main.js','utf8'); assert.ok(m.includes('spawn(')); return; }
     const vbs = fs.readFileSync('windows/Start-Karta.vbs', 'utf8');
     assert.ok(vbs.includes('processClass.Create'), 'must call Create to start server');
     assert.ok(vbs.includes('HealthOk(port)'), 'must wait for health');

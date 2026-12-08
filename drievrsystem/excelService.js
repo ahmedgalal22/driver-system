@@ -38,16 +38,48 @@ function _xlsx() {
   return window.XLSX;
 }
 
+// ─── ELECTRON DETECTION ───────────────────────────────────────────────────
+function _isElectron() {
+  try {
+    return typeof window !== 'undefined' && (
+      window.kartaElectron?.isElectron === true ||
+      typeof window.karta?.saveBuffer === 'function'
+    );
+  } catch { return false; }
+}
+
 // ─── INTERNAL: FILE DOWNLOAD ──────────────────────────────────────────────────
 
 /**
  * Triggers a browser download of an XLSX workbook.
+ * In Electron, uses saveBuffer IPC with user-chosen path; outside Electron uses SheetJS writeFile.
  *
  * @param {object} wb      - SheetJS workbook object
  * @param {string} filename - e.g. "كارتات_2026-06-01.xlsx"
  */
 function _downloadWorkbook(wb, filename) {
   const XL = _xlsx();
+  // Electron path: capture workbook as array buffer and route through saveBuffer
+  if (_isElectron()) {
+    try {
+      const out = XL.write(wb, { bookType: 'xlsx', type: 'array' });
+      const buf = out instanceof Uint8Array ? out : new Uint8Array(out);
+      if (buf.length > 50 * 1024 * 1024) throw new Error('Excel file too large (50MB)');
+      // Use saveBuffer IPC — shows native save dialog, validates ext, handles cancel
+      const p = window.karta.saveBuffer(buf, filename, [{ name: 'Excel', extensions: ['xlsx'] }]);
+      if (p && typeof p.catch === 'function') {
+        p.catch((err) => {
+          console.warn('[ExcelService] Electron save failed, fallback to browser', err?.message);
+          try { XL.writeFile(wb, filename); } catch (e) { console.error('[ExcelService] fallback also failed', e); }
+        });
+        return;
+      }
+      return;
+    } catch (e) {
+      console.warn('[ExcelService] Electron path error, fallback', e?.message);
+      // fall through to browser
+    }
+  }
   XL.writeFile(wb, filename);
 }
 

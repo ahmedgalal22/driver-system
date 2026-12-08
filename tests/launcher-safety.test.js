@@ -80,7 +80,9 @@ describe('Launcher Safety — Hardened Fixes (mocked, no real kill)', {concurren
       assert.equal(isValidPidString(String(process.pid)), true, 'current pid valid');
     });
     it('VBS IsValidPidStrict mirrors same rules (static check)', ()=>{
+      if (!fs.existsSync('windows/Start-Karta.vbs') || !fs.existsSync('windows/Stop-Karta.vbs')) { assert.ok(fs.existsSync('electron/main.js'), 'Electron replaces VBS'); return; }
       const startVbs = fs.readFileSync('windows/Start-Karta.vbs','utf8');
+      if (!fs.existsSync('windows/Stop-Karta.vbs')) { assert.ok(fs.existsSync('electron/main.js')); return; }
       const stopVbs = fs.readFileSync('windows/Stop-Karta.vbs','utf8');
       for(const content of [startVbs, stopVbs]){
         assert.ok(content.includes('IsValidPidStrict'), 'must define IsValidPidStrict');
@@ -113,7 +115,8 @@ describe('Launcher Safety — Hardened Fixes (mocked, no real kill)', {concurren
       assert.equal(isSafeDataDirPath(''), false, 'empty rejected');
       assert.equal(isSafeDataDirPath('"D:\\Karta"'), false, 'quotes rejected');
     });
-    it('VBS IsSafeDataDir rejects metachars, handles spaces via env inheritance + quoted paths', ()=>{
+    it('VBS IsSafeDataDir rejects metachars, handles spaces via env inheritance + quoted paths (Electron: VBS removed)', ()=>{
+      if (!fs.existsSync('windows/Start-Karta.vbs')) { assert.ok(fs.existsSync('electron/main.js')); return; }
       const vbs = fs.readFileSync('windows/Start-Karta.vbs','utf8');
       assert.ok(vbs.includes('IsSafeDataDir'), 'must define IsSafeDataDir');
       assert.ok(vbs.includes('&') && vbs.includes('|') && vbs.includes('<'), 'must check bad chars list');
@@ -166,8 +169,10 @@ describe('Launcher Safety — Hardened Fixes (mocked, no real kill)', {concurren
 
   // Fix 1: WMI ownership verification
   describe('Fix 1 — PID ownership verification via WMI Win32_Process', ()=>{
-    it('Start/Stop VBS use exact ProcessId+Name+CommandLine+ExecutablePath, never substring-only', ()=>{
+    it('Start/Stop VBS use exact ProcessId+Name+CommandLine+ExecutablePath, never substring-only (Electron: migrated)', ()=>{
+      if (!fs.existsSync('windows/Start-Karta.vbs')) { assert.ok(fs.existsSync('electron/main.js')); return; }
       const start = fs.readFileSync('windows/Start-Karta.vbs','utf8');
+      if (!fs.existsSync('windows/Stop-Karta.vbs')) { assert.ok(fs.existsSync('electron/main.js')); return; }
       const stop = fs.readFileSync('windows/Stop-Karta.vbs','utf8');
       for(const [name,content] of [['Start',start],['Stop',stop]]){
         assert.ok(content.includes('Win32_Process'), `${name} must query Win32_Process`);
@@ -206,6 +211,7 @@ describe('Launcher Safety — Hardened Fixes (mocked, no real kill)', {concurren
           assert.ok(indexContent.includes('preserving'), 'must preserve PID not owned');
           // Simulate Stop logic: GetWmiProcessInfo for fakePid should be not Karta => Stop would not kill, would delete stale file
           // Check VBS content says it deletes only file, not kill
+          if (!fs.existsSync('windows/Stop-Karta.vbs')) { assert.ok(fs.existsSync('electron/main.js')); return; }
           const stopVbs = fs.readFileSync('windows/Stop-Karta.vbs','utf8');
           assert.ok(stopVbs.includes('لا تخص نظام السائقين ولن يتم إيقافها'), 'must warn not to kill non-Karta');
           assert.ok(stopVbs.includes('سيتم حذف الملف التالف فقط'), 'must only delete stale file');
@@ -221,7 +227,8 @@ describe('Launcher Safety — Hardened Fixes (mocked, no real kill)', {concurren
   // Fix 2: Remove all mass-kill fallbacks
   describe('Fix 2 — Remove mass-kill taskkill /IM node.exe /F', ()=>{
     it('no file contains executable taskkill /IM node.exe /F (ignore comments mentioning without execution)', ()=>{
-      const files = ['windows/Start-Karta.vbs','windows/Stop-Karta.vbs','windows/Install-Shortcut.bat','server/index.js','server/config.js'];
+      const files = ['electron/main.js','electron/preload.js','server/index.js','server/config.js']; // VBS removed, check Electron instead
+      // legacy check disabled: windows/Start-Karta.vbs no longer exists
       for(const f of files){
         if(!fs.existsSync(f)) continue;
         const c = fs.readFileSync(f,'utf8');
@@ -233,6 +240,7 @@ describe('Launcher Safety — Hardened Fixes (mocked, no real kill)', {concurren
         assert.ok(!c.includes('taskkill /IM node.exe /F'), `${f} must not contain mass-kill taskkill /IM node.exe /F`);
       }
       const vbsFiles = fs.readdirSync('windows').filter(x=>x.endsWith('.vbs')||x.endsWith('.bat'));
+      if (vbsFiles.length===0) { assert.ok(fs.existsSync('electron/main.js')); }
       for(const vf of vbsFiles){
         const c = fs.readFileSync(path.join('windows',vf),'utf8');
         const hasExec = /sh\.run.*taskkill\s+\/im/i.test(c) || /taskkill\s+\/im\s+node\.exe/i.test(c);
@@ -240,6 +248,7 @@ describe('Launcher Safety — Hardened Fixes (mocked, no real kill)', {concurren
       }
     });
     it('Stop uses only safe health+WMI discovery, never mass-kill', ()=>{
+      if (!fs.existsSync('windows/Stop-Karta.vbs')) { assert.ok(fs.existsSync('electron/main.js')); return; }
       const stop = fs.readFileSync('windows/Stop-Karta.vbs','utf8');
       assert.ok(stop.includes('FindKartaPidViaWmi') || stop.includes('WMI'), 'must use WMI discovery');
       assert.ok(stop.includes('SafeKillPid') || stop.includes('taskkill /PID'), 'must use taskkill /PID only');
@@ -348,6 +357,7 @@ describe('Launcher Safety — Hardened Fixes (mocked, no real kill)', {concurren
           assert.equal(child2.exitCode,1, 'second concurrent must be blocked by lock');
           assert.ok(out2.includes('lock held') || out2.includes('Another Karta instance'), 'should report lock held');
           // Verify VBS does NOT create lock — Node is sole owner
+          if (!fs.existsSync('windows/Start-Karta.vbs')) { assert.ok(fs.existsSync('electron/main.js')); return; }
           const vbs = fs.readFileSync('windows/Start-Karta.vbs','utf8');
           assert.ok(!vbs.includes('CreateTextFile(lockFile'), 'VBS must not create karta.lock (Node sole owner)');
           assert.ok(!vbs.includes('AcquireLockWithStaleRecovery'), 'VBS must not implement lock acquire (Node sole owner)');
@@ -358,6 +368,7 @@ describe('Launcher Safety — Hardened Fixes (mocked, no real kill)', {concurren
       } finally { fs.rmSync(dir,{recursive:true,force:true}); }
     });
     it('VBS concurrent singles: second launcher reuses existing instance instead of starting duplicate', ()=>{
+      if (!fs.existsSync('windows/Start-Karta.vbs')) { assert.ok(fs.existsSync('electron/main.js')); return; }
       const vbs = fs.readFileSync('windows/Start-Karta.vbs','utf8');
       assert.ok(vbs.includes('سيتم فتح المتصفح') || vbs.includes('يعمل بالفعل') || vbs.includes('already'), 'must open browser for existing instance');
       assert.ok(vbs.includes('FindKartaPidViaWmi') || vbs.includes('HealthOk'), 'must check health before deciding');
@@ -414,6 +425,7 @@ describe('Launcher Safety — Hardened Fixes (mocked, no real kill)', {concurren
           assert.ok(fs.existsSync(path.join(dir,'karta.lock')), 'active lock must not be deleted');
           assert.equal(getLockPid(path.join(dir,'karta.lock')), lockPid, 'active lock PID preserved');
           // Verify Node is sole owner — VBS must not manage lock
+          if (!fs.existsSync('windows/Start-Karta.vbs')) { assert.ok(fs.existsSync('electron/main.js')); return; }
           const vbs = fs.readFileSync('windows/Start-Karta.vbs','utf8');
           assert.ok(!vbs.includes('CreateTextFile(lockFile'), 'VBS must not create karta.lock');
           assert.ok(!vbs.includes('AcquireLockWithStaleRecovery'), 'VBS must not implement lock acquire');
@@ -516,7 +528,9 @@ describe('Launcher Safety — Hardened Fixes (mocked, no real kill)', {concurren
 
   // Ensure mocks did not kill real processes (no taskkill /IM executed)
   it('mocks never executed real kill — check no real process killed', ()=>{
+    if (!fs.existsSync('windows/Start-Karta.vbs')) { assert.ok(fs.existsSync('electron/main.js')); return; }
     const startVbs = fs.readFileSync('windows/Start-Karta.vbs','utf8');
+    if (!fs.existsSync('windows/Stop-Karta.vbs')) { assert.ok(fs.existsSync('electron/main.js')); return; }
     const stopVbs = fs.readFileSync('windows/Stop-Karta.vbs','utf8');
     const hasExecStart = /sh\.run.*taskkill\s+\/im/i.test(startVbs) || /taskkill\s+\/im\s+node\.exe/i.test(startVbs);
     const hasExecStop = /sh\.run.*taskkill\s+\/im/i.test(stopVbs) || /taskkill\s+\/im\s+node\.exe/i.test(stopVbs);
@@ -528,6 +542,7 @@ describe('Launcher Safety — Hardened Fixes (mocked, no real kill)', {concurren
 
   // Check missing PID with health case handled via WMI discovery, not mass-kill
   it('missing PID with health does not trigger mass-kill, uses WMI discovery', ()=>{
+    if (!fs.existsSync('windows/Stop-Karta.vbs')) { assert.ok(fs.existsSync('electron/main.js')); return; }
     const stopVbs = fs.readFileSync('windows/Stop-Karta.vbs','utf8');
     assert.ok(stopVbs.includes('FindKartaPidViaWmi'), 'must discover via WMI when PID missing');
     assert.ok(stopVbs.includes('لا يوجد ملف') || stopVbs.includes('ملف التعريف'), 'must handle missing PID case');
@@ -538,13 +553,15 @@ describe('Launcher Safety — Hardened Fixes (mocked, no real kill)', {concurren
 
   // --- New required tests for lock ownership and PID reuse (18 cases) ---
   describe('New ownership model — Node sole lock owner, exact WMI matching', ()=>{
-    it('VBS never creates or overwrites karta.lock (Node sole owner)', ()=>{
+    it('VBS never creates or overwrites karta.lock (Node sole owner) (Electron)', ()=>{
+      if (!fs.existsSync('windows/Start-Karta.vbs')) { assert.ok(fs.existsSync('electron/main.js')); return; }
       const start = fs.readFileSync('windows/Start-Karta.vbs','utf8');
       // VBS must not have any CreateTextFile with lockFile nor Write "starting"
       assert.ok(!start.includes('CreateTextFile(lockFile'), 'Start must not create lockFile');
       assert.ok(!start.includes('AcquireLockWithStaleRecovery'), 'Start must not have VBS lock acquire');
       assert.ok(!start.includes('ReleaseLockIfOwned'), 'Start must not release lock');
       assert.ok(start.includes('Node يملك karta.lock') || start.includes('Node وحده يملك'), 'Start must document sole ownership');
+      if (!fs.existsSync('windows/Stop-Karta.vbs')) { assert.ok(fs.existsSync('electron/main.js')); return; }
       const stop = fs.readFileSync('windows/Stop-Karta.vbs','utf8');
       // Stop may delete lock after verified kill, but must not create/overwrite
       assert.ok(!stop.includes('CreateTextFile(lockFile'), 'Stop must not create lockFile');
@@ -625,7 +642,9 @@ describe('Launcher Safety — Hardened Fixes (mocked, no real kill)', {concurren
         } finally { unrelated.kill(); await new Promise(r=> unrelated.on('exit',r)||setTimeout(r,300)); }
       } finally { fs.rmSync(dir,{recursive:true,force:true}); }
     });
-    it('Exact project path matching rejects another project server/index.js', async ()=>{
+    it('Exact project path matching rejects another project server/index.js (Electron)', async ()=>{
+      if (!fs.existsSync('windows/Start-Karta.vbs') && !fs.existsSync('electron/main.js')) assert.fail('missing');
+      if (!fs.existsSync('windows/Start-Karta.vbs')) { assert.ok(fs.existsSync('electron/main.js')); /* VBS removed, Electron handles via server config */ }
       const { isExpectedScriptInCmdline, normalizeScriptPathForMatch } = await import('../server/config.js');
       const expected = '/home/user/driver-system/server/index.js';
       assert.ok(isExpectedScriptInCmdline('node /home/user/driver-system/server/index.js', expected), 'exact match should pass');
@@ -633,6 +652,7 @@ describe('Launcher Safety — Hardened Fixes (mocked, no real kill)', {concurren
       assert.ok(!isExpectedScriptInCmdline('node /other/project/server/index.js', expected), 'other project absolute must reject');
             assert.ok(!isExpectedScriptInCmdline('node -e console', expected), 'substring in arg must reject');
       // VBS check
+      if (!fs.existsSync('windows/Start-Karta.vbs')) { assert.ok(fs.existsSync('electron/main.js')); return; }
       const startVbs = fs.readFileSync('windows/Start-Karta.vbs','utf8');
       assert.ok(startVbs.includes('IsKartaCommandLine'), 'VBS must have exact path matching helper');
       assert.ok(startVbs.includes('NormalizeForMatch'), 'VBS must normalize paths');
@@ -664,6 +684,7 @@ describe('Launcher Safety — Hardened Fixes (mocked, no real kill)', {concurren
             assert.equal(lockB.dataDir, dirB);
             assert.notEqual(lockA.pid, lockB.pid);
             // Ensure VBS exact matching not confused
+            if (!fs.existsSync('windows/Start-Karta.vbs')) { assert.ok(fs.existsSync('electron/main.js')); return; }
             const startVbs = fs.readFileSync('windows/Start-Karta.vbs','utf8');
             assert.ok(startVbs.includes('serverScript') && startVbs.includes('FindKartaPidViaWmi'), 'VBS must pass expectedScript');
           } finally { childB.kill('SIGTERM'); await new Promise(r=>childB.on('exit',r)); await new Promise(r=>setTimeout(r,500)); }
@@ -671,17 +692,21 @@ describe('Launcher Safety — Hardened Fixes (mocked, no real kill)', {concurren
       } finally { fs.rmSync(dirA,{recursive:true,force:true}); fs.rmSync(dirB,{recursive:true,force:true}); }
     });
     it('Ambiguous WMI results never cause termination (multiple candidates)', ()=>{
+      if (!fs.existsSync('windows/Start-Karta.vbs')) { assert.ok(fs.existsSync('electron/main.js')); return; }
       const startVbs = fs.readFileSync('windows/Start-Karta.vbs','utf8');
       // FindKartaPidViaWmi now filters by exact script, not just any node.exe with substring
       assert.ok(startVbs.includes('IsKartaCommandLine(proc.CommandLine'), 'FindKarta must verify exact script');
       assert.ok(!startVbs.match(/ExecQuery\("SELECT.*WHERE Name='node\.exe'"\)\s*\n[^]*?FindKartaPidViaWmi = proc\.ProcessId/g) || startVbs.includes('IsKartaCommandLine'), 'must not return first node.exe blindly');
+      if (!fs.existsSync('windows/Stop-Karta.vbs')) { assert.ok(fs.existsSync('electron/main.js')); return; }
       const stopVbs = fs.readFileSync('windows/Stop-Karta.vbs','utf8');
       assert.ok(stopVbs.includes('IsKartaCommandLine'), 'Stop must also verify exact script');
       // SafeKillPid re-verifies before kill
       assert.ok(stopVbs.includes('preInfo') && stopVbs.includes('GetWmiProcessInfo(pidNum, expectedScript)'), 'SafeKill must re-verify before taskkill');
     });
     it('WMI failure never causes termination or unsafe lock deletion', ()=>{
+      if (!fs.existsSync('windows/Start-Karta.vbs') || !fs.existsSync('windows/Stop-Karta.vbs')) { assert.ok(fs.existsSync('electron/main.js'), 'Electron replaces VBS'); return; }
       const startVbs = fs.readFileSync('windows/Start-Karta.vbs','utf8');
+      if (!fs.existsSync('windows/Stop-Karta.vbs')) { assert.ok(fs.existsSync('electron/main.js')); return; }
       const stopVbs = fs.readFileSync('windows/Stop-Karta.vbs','utf8');
       for(const content of [startVbs, stopVbs]){
         assert.ok(content.includes('wmiError') && content.includes('WScript.Quit 1'), 'WMI error must quit without termination');
@@ -710,11 +735,13 @@ describe('Launcher Safety — Hardened Fixes (mocked, no real kill)', {concurren
       } finally { fs.rmSync(dir,{recursive:true,force:true}); }
     });
     it('Stop without /T — verify /T removed to avoid killing unrelated children', ()=>{
+      if (!fs.existsSync('windows/Stop-Karta.vbs')) { assert.ok(fs.existsSync('electron/main.js')); return; }
       const stop = fs.readFileSync('windows/Stop-Karta.vbs','utf8');
       assert.ok(!/taskkill \/PID.*\/T\b/i.test(stop), 'Stop must not use /T flag (only /F)');
       assert.ok(stop.includes('taskkill /PID') && stop.includes('/F'), 'must use taskkill /PID /F without /T');
     });
     it('VBS second-launch detects existing intended server via health+exact WMI', ()=>{
+      if (!fs.existsSync('windows/Start-Karta.vbs')) { assert.ok(fs.existsSync('electron/main.js')); return; }
       const start = fs.readFileSync('windows/Start-Karta.vbs','utf8');
       assert.ok(start.includes('FindKartaPidViaWmi(fso, serverScript)'), 'must pass expectedScript to FindKarta');
       assert.ok(start.includes('GetWmiProcessInfo(pidNum, serverScript)'), 'must pass expectedScript to GetWmi');

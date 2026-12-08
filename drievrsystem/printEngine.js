@@ -10,31 +10,66 @@
  *   printHTML(buildPrintDocument({ title, body, orientation }));
  */
 
+// ─── ELECTRON DETECTION ───────────────────────────────────────────────────────
+function isElectronEnv() {
+  try {
+    return typeof window !== 'undefined' && (
+      window.kartaElectron?.isElectron === true ||
+      typeof window.karta?.print === 'function'
+    );
+  } catch { return false; }
+}
+
 // ─── CORE PRINT FUNCTION ───────────────────────────────────────────────────────
 
 /**
- * Print an HTML string via hidden iframe.
- * Safe, isolated, no popups, no window.open.
+ * Print an HTML string via hidden iframe or Electron IPC.
+ * In Electron, uses hidden BrowserWindow via IPC (supports printBackground, large docs via temp file).
+ * Outside Electron, uses hidden iframe + document.write (preserved).
  *
  * @param {string} html - Complete HTML document to print
  * @param {object} [options] - { id: 'custom-id', delay: 600, cleanup: 3000 }
  */
 function printHTML(html, options = {}) {
+  // Electron path — checked at call time (not cached) to avoid stale detection
+  if (isElectronEnv()) {
+    try {
+      const result = window.karta.print(html);
+      if (result && typeof result.then === 'function' && typeof result.catch === 'function') {
+        result.catch((err) => {
+          console.warn('[printEngine] Electron print failed, fallback to iframe', err?.message);
+          printViaIframe(html, options);
+        });
+        return;
+      }
+      // If print returned non-promise (should not happen), fallback
+      if (!result) return;
+    } catch (e) {
+      console.warn('[printEngine] Electron print error, fallback', e?.message);
+      // fall through to iframe
+    }
+    // If window.karta.print threw synchronously, fallback
+    // Note: we already attempted Electron, continue to iframe only if needed
+    // Actually if Electron path was attempted and failed synchronously, we fallback now
+    // For async failure we already scheduled fallback via .catch
+    // To avoid double-print on sync success, we check if result was truthy — above return handles
+  }
+  printViaIframe(html, options);
+}
+
+function printViaIframe(html, options = {}) {
   const id = options.id || 'karta-print-iframe';
   const delay = options.delay || 600;
   const cleanupDelay = options.cleanup || 3000;
 
-  // Remove any existing print iframe
   const existing = document.getElementById(id);
   if (existing) existing.remove();
 
-  // Create hidden iframe
   const iframe = document.createElement('iframe');
   iframe.id = id;
   iframe.style.cssText = 'position:fixed;top:0;left:-9999px;width:1100px;height:800px;border:none;opacity:0;pointer-events:none;';
   document.body.appendChild(iframe);
 
-  // Write content
   const doc = iframe.contentDocument || iframe.contentWindow?.document;
   if (!doc) {
     iframe.remove();
@@ -45,9 +80,7 @@ function printHTML(html, options = {}) {
   doc.write(html);
   doc.close();
 
-  // Print with double-guard (onload + fallback)
   let printed = false;
-
   function safePrint() {
     if (printed) return;
     printed = true;
@@ -57,12 +90,10 @@ function printHTML(html, options = {}) {
     } catch (e) {
       console.error('[printEngine]', e);
     }
-    // Cleanup after print
     setTimeout(() => {
       try { iframe.remove(); } catch (_) {}
     }, cleanupDelay);
   }
-
   iframe.onload = safePrint;
   setTimeout(safePrint, delay);
 }

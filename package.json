@@ -1,6 +1,8 @@
 {
-  "name": "driver-system",
+  "name": "karta-driver-system",
   "version": "1.0.0",
+  "description": "نظام السائقين - تطبيق سطح مكتب مستقل",
+  "main": "electron/main.js",
   "type": "module",
   "engines": {
     "node": "22.22.3"
@@ -9,10 +11,97 @@
   "scripts": {
     "start": "node server/index.js",
     "dev": "node server/index.js",
-    "test": "node --test tests/*.test.js"
+    "test": "node --test tests/*.test.js",
+    "test:electron": "node --test tests/electron-*.test.js",
+    "electron": "electron .",
+    "electron:dev": "electron .",
+    "pre-dist": "node electron/validate-sidecar.js",
+    "dist": "npm run pre-dist && electron-builder --win --x64",
+    "dist:dir": "npm run pre-dist && electron-builder --win --x64 --dir",
+    "postinstall": "electron-builder install-app-deps"
   },
   "dependencies": {
     "cookie-parser": "^1.4.6",
     "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "electron": "^38.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "com.karta.driver-system",
+    "productName": "نظام السائقين",
+    "copyright": "Copyright © Karta",
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "files": [
+      "package.json",
+      "electron/**/*",
+      "!electron/**/*.map"
+    ],
+    "extraResources": [
+      {
+        "from": "server",
+        "to": "backend/server",
+        "filter": [
+          "**/*",
+          "!**/*.test.js",
+          "!**/*.map"
+        ]
+      },
+      {
+        "from": "drievrsystem",
+        "to": "backend/drievrsystem",
+        "filter": [
+          "**/*",
+          "!**/*.test.js",
+          "!**/*.map"
+        ]
+      },
+      {
+        "from": "node_modules",
+        "to": "backend/node_modules",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "resources/node",
+        "to": "node",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "publisherName": "Karta",
+      "artifactName": "Karta-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "allowElevation": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "نظام السائقين",
+      "uninstallDisplayName": "نظام السائقين",
+      "displayLanguageSelector": false,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico"
+    },
+    "publish": null
   }
 }

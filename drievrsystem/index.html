@@ -342,6 +342,8 @@
     </div>
   </div>
   <script src="./xlsx.full.min.js"></script>
+  <!-- Electron bridge: patches printing/downloads when running in Electron (no-op in browser) -->
+  <script type="module" src="./electron-bridge.js"></script>
   <script type="module" src="./app.js?v=20260804"></script>
 </body>
 </html>

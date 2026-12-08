@@ -17,6 +17,10 @@ import {
   BackupRestoreError,
 } from './services/backupService.js';
 
+function _isElectronEnv() {
+  try { return typeof window !== 'undefined' && (window.kartaElectron?.isElectron === true || typeof window.karta?.saveBuffer === 'function' || typeof window.karta?.openFileDialog === 'function'); } catch { return false; }
+}
+
 const LAST_PAGE_KEY = 'financial_last_page';
 const LAST_PAGE_CTX_KEY = 'financial_last_page_ctx';
 const PAGE_MAP = {
@@ -229,9 +233,24 @@ function _endBackupOperation() {
   _backupOperationGuard.release();
   _setBackupControlsDisabled(false);
 }
-function _downloadBackup(json, filenameHint) {
-  const blob = new Blob([json], { type: 'application/json' });
+async function _downloadBackup(json, filenameHint) {
   const filename = filenameHint || (()=>{ const now=new Date(); const pad=(n)=>String(n).padStart(2,'0'); return `karta-backup-${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}-${pad(now.getHours())}-${pad(now.getMinutes())}.json`; })();
+  if (_isElectronEnv() && window.karta?.saveBuffer) {
+    try {
+      const buf = new TextEncoder().encode(json);
+      if (buf.length > 20 * 1024 * 1024) throw new Error('Backup too large (20MB)');
+      const res = await window.karta.saveBuffer(buf, filename, [{ name: 'Backup', extensions: ['json'] }]);
+      if (res && res.canceled) return null;
+      if (res && res.filePath) {
+        // Optional show in folder handled by main's saveBuffer success
+        return res.filePath;
+      }
+      return filename;
+    } catch (e) {
+      console.warn('[Backup] Electron save failed, fallback to browser', e?.message);
+    }
+  }
+  const blob = new Blob([json], { type: 'application/json' });
   const anchor = document.createElement('a');
   anchor.href = URL.createObjectURL(blob);
   anchor.download = filename;
@@ -263,8 +282,9 @@ async function _exportFullBackup() {
     }
     const backup=await res.json();
     const json=JSON.stringify(backup);
-    const filename=_downloadBackup(json);
-    alert(`✅ تم تجهيز النسخة الاحتياطية للتنزيل\n${filename}\n\nتأكد من اكتمال تنزيل المتصفح قبل المتابعة.`);
+    const result = await _downloadBackup(json);
+    if (result === null) { alert('⚠️ تم إلغاء حفظ النسخة الاحتياطية'); _endBackupOperation(); return; }
+    alert(`✅ تم تجهيز النسخة الاحتياطية للتنزيل\n${result}\n\nتأكد من اكتمال التنزيل قبل المتابعة.`);
   } catch (err) {
     console.error('[Backup] Export failed:', err);
     alert(`❌ فشل تصدير النسخة الاحتياطية\n${err.message || 'خطأ غير معروف'}`);
@@ -290,6 +310,52 @@ function _showRestoreFailure(err) {
 }
 async function _importFullBackup() {
   if (!_beginBackupOperation()) return;
+  if (_isElectronEnv() && window.karta?.openFileDialog) {
+    try {
+      const res = await window.karta.openFileDialog({ title: 'اختر ملف النسخة الاحتياطية' });
+      if (res.canceled || !res.content) { _endBackupOperation(); return; }
+      let backup, summary;
+      try {
+        backup = JSON.parse(res.content);
+        if (!backup || !backup._meta) throw new Error('ملف النسخة غير صالح');
+        summary = _restoreSummary(backup);
+      } catch (err) {
+        console.error('[Backup] Validation failed:', err);
+        alert(`❌ لم يتم استيراد النسخة الاحتياطية\\n${err.message || 'ملف النسخة غير صالح'}\\nلم يتم تغيير أي بيانات.`);
+        _endBackupOperation();
+        return;
+      }
+      const message = `⚠️ النسخة الاحتياطية اجتازت التحقق الأولي\\n\\n`
+        + `📅 تاريخ النسخة: ${summary.exportDate}\\n`
+        + `📦 عدد الجداول: ${summary.storeCount}\\n`
+        + `📊 عدد السجلات: ${summary.totalRecords}\\n\\n`
+        + `⚠️ سيتم استبدال جميع الجداول النشطة في عملية واحدة.\\n`
+        + `⚠️ أغلق أي تبويبات أخرى لنظام Karta قبل المتابعة.\\n\\n`
+        + `هل تريد المتابعة؟`;
+      if (!confirm(message)) { _endBackupOperation(); return; }
+      if (!confirm('⚠️ تأكيد نهائي: سيتم استبدال جميع البيانات الحالية بالنسخة التي تم التحقق منها. هل أنت متأكد؟')) { _endBackupOperation(); return; }
+      try {
+        const headers = await _getCsrfHeaders();
+        const restoreRes = await fetch('/api/backup/restore', { method: 'POST', credentials: 'include', headers, body: JSON.stringify({ backup }) });
+        if (!restoreRes.ok) {
+          const j = await restoreRes.json().catch(() => ({}));
+          const err = new Error(j.message || `HTTP ${restoreRes.status}`);
+          err.phase = 'transaction';
+          throw err;
+        }
+      } catch (err) {
+        _showRestoreFailure(err);
+        _endBackupOperation();
+        return;
+      }
+      alert('✅ تم استيراد النسخة الاحتياطية والتحقق منها بنجاح!\\nسيتم إعادة تحميل الصفحة...');
+      _endBackupOperation();
+      window.location.reload();
+      return;
+    } catch (e) {
+      console.warn('[Backup] Electron open failed, fallback to browser', e?.message);
+    }
+  }
   const input = document.createElement('input');
   input.type = 'file';
   input.accept = '.json';

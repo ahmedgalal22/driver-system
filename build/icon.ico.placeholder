@@ -1,0 +1,5 @@
+Placeholder for application icon.
+Replace with real 256x256 multi-res ICO before Windows build.
+Use: npx electron-icon-builder or convert PNG via ImageMagick.
+
+Expected: build/icon.ico, build/icon.png
