@@ -133,27 +133,58 @@ If Not fso.FolderExists(dataDir) Then
     On Error GoTo 0
 End If
 
-' الحصول على المنفذ والرابط
+' الحصول على المنفذ والرابط — فشل واضح بدونFallback مضلل
 port = GetPortSafe(appDir, dataDir, fso, sh)
-If port = 0 Then port = 33100
+If port = 0 Then
+    MsgBox "تعذر حساب المنفذ للتثبيت الحالي." & vbCrLf & _
+           "المنفذ يُحسب من KARTA_DATA_DIR عبر windows/get-port.mjs." & vbCrLf & _
+           "تأكد من تثبيت Node.js وأن الملف موجود:" & vbCrLf & appDir & "\windows\get-port.mjs" & vbCrLf & _
+           "وأن KARTA_DATA_DIR صحيح: " & dataDir & vbCrLf & _
+           "السجل: " & logFile, vbCritical, "خطأ - نظام السائقين - تعذر حساب المنفذ"
+    WScript.Quit 1
+End If
 url = "http://127.0.0.1:" & port & "/"
 
 ' --- تشغيل الخادم في الخلفية بدون ملف BAT (تجنب الحقن) ---
 Dim wmi, ret, newPid
-' مرر KARTA_DATA_DIR عبر بيئة العملية الموروثة (آمن ضد الحقن ويحفظ المسافات)
+' مرر KARTA_DATA_DIR عبر بيئة العملية الموروثة (يستخدمها GetPortSafe) + صراحة داخل cmd لأن WMI لا يرث البيئة
 On Error Resume Next
 sh.Environment("PROCESS")("KARTA_DATA_DIR") = dataDir
 On Error GoTo 0
 
-' استخدم اقتباس آمن للمسارات التي تحتوي مسافات
+' استخدم اقتباس آمن للمسارات التي تحتوي مسافات + مرر KARTA_DATA_DIR صراحة داخل الأمر
+' WMI Win32_Process.Create لا يرث بيئة WScript.Shell، لذلك نمرر المتغير عبر set داخل cmd
 Dim safeNode, safeScript, safeLog, cmdStr
 safeNode = """" & nodePath & """"
 safeScript = """" & serverScript & """"
 safeLog = """" & logFile & """"
-cmdStr = "cmd /c " & safeNode & " " & safeScript & " >> " & safeLog & " 2>&1"
+' بناء أمر آمن ب outer quoting صحيح: cmd /S /C "set ... && node ... >> log 2>&1"
+' IsSafeDataDir يمنع رموز الحقن (& | < > ^ " ' % ! ` ; $ ( ) [ ] { } * ? = + ,) لذلك dataDir آمن للتضمين
+cmdStr = "cmd /S /C """ & "set ""KARTA_DATA_DIR=" & dataDir & """ && " & safeNode & " " & safeScript & " >> " & safeLog & " 2>&1"""
+
+' إعداد Win32_ProcessStartup لإخفاء نافذة CMD (ShowWindow=0) — تحقق قبل الاعتماد
+Dim startupObj
+Set startupObj = Nothing
+On Error Resume Next
+Dim procStartupClass
+Set procStartupClass = GetObject("winmgmts:\\.\\root\\cimv2:Win32_ProcessStartup")
+If Err.Number = 0 Then
+    Set startupObj = procStartupClass.SpawnInstance_
+    If Err.Number = 0 Then
+        startupObj.ShowWindow = 0
+        If Err.Number <> 0 Then
+            Set startupObj = Nothing
+        End If
+    Else
+        Set startupObj = Nothing
+    End If
+Else
+    Set startupObj = Nothing
+End If
+On Error GoTo 0
 
 On Error Resume Next
-Set wmi = GetObject("winmgmts:\\.\root\cimv2:Win32_Process")
+Set wmi = GetObject("winmgmts:\\.\\root\\cimv2:Win32_Process")
 If Err.Number <> 0 Then
     MsgBox "تعذر الاتصال بخدمة WMI لبدء الخادم:" & vbCrLf & Err.Description & vbCrLf & vbCrLf & _
            "شغل المشغل كمسؤول أو أعد تشغيل Windows.", vbCritical, "خطأ - نظام السائقين"
@@ -161,7 +192,7 @@ If Err.Number <> 0 Then
 End If
 On Error GoTo 0
 
-ret = wmi.Create(cmdStr, Null, Null, newPid)
+ret = wmi.Create(cmdStr, Null, startupObj, newPid)
 If ret <> 0 Then
     MsgBox "فشل تشغيل الخادم (رمز " & ret & "). راجع: " & logFile, vbCritical, "خطأ - نظام السائقين"
     WScript.Quit 1
