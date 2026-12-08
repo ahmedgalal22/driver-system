@@ -65,7 +65,7 @@ If fso.FileExists(pidFile) Then
         End If
     Else
         pidNum = CLng(pidContent)
-        pidInfo = GetWmiProcessInfo(pidNum, serverScript)
+        Set pidInfo = GetWmiProcessInfo(pidNum, serverScript)
         If pidInfo("found") Then
             If pidInfo("isKarta") Then
                 ' مملوك لنظام السائقين - افتح المتصفح ولا تبدأ جديد

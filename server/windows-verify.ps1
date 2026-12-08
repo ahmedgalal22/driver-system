@@ -1,10 +1,10 @@
 param(
-    [Parameter(Mandatory=$true)][int]$Pid
+    [Parameter(Mandatory=$true)][int]$ProcessId
 )
 # Static script - never interpolates filesystem paths
 # Retrieves Win32_Process for given PID via CIM
 try {
-    $proc = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$Pid" -ErrorAction Stop
+    $proc = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$ProcessId" -ErrorAction Stop
     if (-not $proc) {
         Write-Output '{"found":false}'
         exit 0

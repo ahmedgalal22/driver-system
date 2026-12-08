@@ -89,7 +89,7 @@ export function getWindowsProcessInfoSync(pid, opts = {}){
 
   try{
     // Use execFile with numeric PID as separate arg — never interpolate paths into command text
-    const args = ['-NoProfile','-ExecutionPolicy','Bypass','-File', psScript, '-Pid', String(pidNum)];
+    const args = ['-NoProfile','-ExecutionPolicy','Bypass','-File', psScript, '-ProcessId', String(pidNum)];
     const result = spawnSync('powershell', args, { encoding:'utf8', timeout: 5000, windowsHide:true });
     if(result.error){
       return { found:false, unknown:true, reason:'powershell-spawn-error:'+result.error.message };

@@ -206,7 +206,7 @@ describe('Windows process verification — mocked', ()=>{
     // Read the PS script to ensure it is static and takes -Pid param
     const fs = await import('fs');
     const psContent = fs.readFileSync('server/windows-verify.ps1','utf8');
-    assert.ok(psContent.includes('param(') && psContent.includes('[int]$Pid'), 'PS script must take typed Pid param');
+    assert.ok(psContent.includes('param(') && psContent.includes('[int]$ProcessId'), 'PS script must take typed ProcessId param');
     assert.ok(psContent.includes('Get-CimInstance'), 'must use CIM');
     assert.ok(!psContent.includes('DATA_DIR') && !psContent.includes('server/index.js'), 'PS script must not interpolate paths');
     // Check process-verify.js uses execFile, not exec
