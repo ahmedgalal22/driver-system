@@ -167,7 +167,7 @@ Dim startupObj
 Set startupObj = Nothing
 On Error Resume Next
 Dim procStartupClass
-Set procStartupClass = GetObject("winmgmts:\\.\\root\\cimv2:Win32_ProcessStartup")
+Set procStartupClass = GetObject("winmgmts:\\.\root\\cimv2:Win32_ProcessStartup")
 If Err.Number = 0 Then
     Set startupObj = procStartupClass.SpawnInstance_
     If Err.Number = 0 Then
@@ -184,7 +184,7 @@ End If
 On Error GoTo 0
 
 On Error Resume Next
-Set wmi = GetObject("winmgmts:\\.\\root\\cimv2:Win32_Process")
+Set wmi = GetObject("winmgmts:\\.\root\\cimv2:Win32_Process")
 If Err.Number <> 0 Then
     MsgBox "تعذر الاتصال بخدمة WMI لبدء الخادم:" & vbCrLf & Err.Description & vbCrLf & vbCrLf & _
            "شغل المشغل كمسؤول أو أعد تشغيل Windows.", vbCritical, "خطأ - نظام السائقين"
