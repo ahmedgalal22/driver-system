@@ -359,6 +359,7 @@ function createWindow() {
     backgroundColor: '#ffffff',
     icon: getAppIconPath(),
     webPreferences: {
+      partition: 'persist:karta-main',
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,

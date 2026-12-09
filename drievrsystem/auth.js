@@ -27,8 +27,11 @@ async function _getCsrf(){
   return j;
 }
 async function initialize(){
-  // No local DB init needed; ensure server reachable
-  await _getCsrf();
+  const status = await _getCsrf();
+  if (!status || status.authenticated !== true) {
+    try { localStorage.removeItem(SESSION_KEY); } catch {}
+  }
+  return status;
 }
 async function createInitialAdmin(){ return null; }
 async function login(password){
@@ -91,6 +94,10 @@ async function bootLoginPage(){
   if(typeof document==='undefined') return;
   const form=_byId('loginForm'); if(!form) return;
   form.addEventListener('submit', _handleSubmit);
-  try{ await initialize(); const s=AuthModule.getSession(); if(s){ window.location.href='index.html'; return; } }catch(err){ _setError(err?.message||'تعذر تهيئة تسجيل الدخول'); }
+  try{
+    const status = await initialize();
+    if (status && status.authenticated === true) { window.location.href='index.html'; return; }
+    const s=AuthModule.getSession(); if(s){ window.location.href='index.html'; return; }
+  }catch(err){ _setError(err?.message||'تعذر تهيئة تسجيل الدخول'); }
 }
 bootLoginPage();

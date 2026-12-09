@@ -5,10 +5,15 @@ const scryptAsync = promisify(crypto.scrypt);
 
 const SESSION_KEY = 'karta_sid';
 const ADMIN_ID = 'admin';
-const SEVEN_DAYS_MS = 7*24*60*60*1000;
-const SEVEN_DAYS_S = 7*24*60*60;
+// Persistent desktop login: 90-day sliding window. 7 days required re-login after every Electron restart
+// because Map was lost. 90 days is bounded for offline single-user Windows app.
+const SEVEN_DAYS_MS = 90*24*60*60*1000;
+const SEVEN_DAYS_S = 90*24*60*60;
+const PERSISTENT_SESSION_MS = SEVEN_DAYS_MS;
+const PERSISTENT_SESSION_S = SEVEN_DAYS_S;
 
-// In-memory Map<token,{csrf,expiresAt}>
+// In-memory Map<token,{csrf,expiresAt}> RETIRED — now persisted in SQLite auth_sessions table.
+// Fallback Map kept only for early-startup before DB ready.
 const sessions = new Map();
 
 // ── OWASP Password Storage Cheat Sheet — scrypt calibration ──
@@ -154,17 +159,54 @@ export async function verifyPassword(password, storedHash){
   return crypto.timingSafeEqual(derived, parsed.expectedHash);
 }
 
+function _db(){
+  try { return getDB(); } catch { return null; }
+}
 export function createSession(){
   const token = crypto.randomBytes(32).toString('base64url'); // 43 chars
   const csrf = crypto.randomBytes(32).toString('base64url');
   if(!/^[A-Za-z0-9_-]{43}$/.test(token) || !/^[A-Za-z0-9_-]{43}$/.test(csrf)) throw new Error('csrf gen failed');
   const expiresAt = Date.now() + SEVEN_DAYS_MS;
-  sessions.set(token, {csrf, expiresAt});
+  const db = _db();
+  if (db) {
+    try {
+      db.prepare(`INSERT INTO auth_sessions (token, csrf, expires_at, created_at) VALUES (?,?,?,?)`).run(token, csrf, expiresAt, Date.now());
+    } catch {
+      sessions.set(token, {csrf, expiresAt});
+    }
+  } else {
+    sessions.set(token, {csrf, expiresAt});
+  }
   return {token, csrf, expiresAt};
 }
 
 export function getSession(token){
   if(!token) return null;
+  const db = _db();
+  if (db) {
+    try {
+      const row = db.prepare(`SELECT token, csrf, expires_at, created_at FROM auth_sessions WHERE token=?`).get(token);
+      if (!row) {
+        const mem = sessions.get(token);
+        if (mem) {
+          if (Date.now() > mem.expiresAt) { sessions.delete(token); return null; }
+          return mem;
+        }
+        return null;
+      }
+      if (Date.now() > row.expires_at) {
+        try { db.prepare(`DELETE FROM auth_sessions WHERE token=?`).run(token); } catch {}
+        sessions.delete(token);
+        return null;
+      }
+      return { csrf: row.csrf, expiresAt: row.expires_at, createdAt: row.created_at };
+    } catch {
+      const s = sessions.get(token);
+      if(!s) return null;
+      if(Date.now() > s.expiresAt){ sessions.delete(token); return null; }
+      return s;
+    }
+  }
   const s = sessions.get(token);
   if(!s) return null;
   if(Date.now() > s.expiresAt){
@@ -175,13 +217,28 @@ export function getSession(token){
 }
 
 export function refreshSession(token){
+  const newExp = Date.now() + SEVEN_DAYS_MS;
+  const db = _db();
+  if (db) {
+    try {
+      const res = db.prepare(`UPDATE auth_sessions SET expires_at=? WHERE token=?`).run(newExp, token);
+      if (res.changes > 0) {
+        const row = db.prepare(`SELECT csrf, expires_at FROM auth_sessions WHERE token=?`).get(token);
+        if (row) return { csrf: row.csrf, expiresAt: row.expires_at };
+      }
+    } catch {}
+  }
   const s = sessions.get(token);
   if(!s) return null;
-  s.expiresAt = Date.now() + SEVEN_DAYS_MS;
+  s.expiresAt = newExp;
   return s;
 }
 
 export function deleteSession(token){
+  const db = _db();
+  if (db) {
+    try { db.prepare(`DELETE FROM auth_sessions WHERE token=?`).run(token); } catch {}
+  }
   sessions.delete(token);
 }
 
@@ -213,6 +270,10 @@ export function clearCookie(){
 }
 
 export function sweepExpired(){
+  const db = _db();
+  if (db) {
+    try { db.prepare(`DELETE FROM auth_sessions WHERE expires_at < ?`).run(Date.now()); } catch {}
+  }
   for(const [k,v] of sessions.entries()){
     if(Date.now() > v.expiresAt) sessions.delete(k);
   }
@@ -231,6 +292,10 @@ export async function saveAdminCredentials(password_hash){
   } else {
     db.prepare(`INSERT INTO adminCredentials (id,password_hash,created_at,updated_at,deleted_at) VALUES ('admin',?,unixepoch(),?,NULL)`).run(password_hash, Date.now());
   }
+  try {
+    db.prepare(`DELETE FROM auth_sessions`).run();
+    sessions.clear();
+  } catch {}
   return getAdminCredentials();
 }
 export function isSetupDone(){
@@ -240,7 +305,11 @@ export function isSetupDone(){
 }
 
 // For tests: allow clearing sessions
-export function _clearAllSessions(){ sessions.clear(); }
+export function _clearAllSessions(){
+  const db = _db();
+  if (db) { try { db.prepare(`DELETE FROM auth_sessions`).run(); } catch {} }
+  sessions.clear();
+}
 
 // Re-export constants for calibration docs/tests
 export const SCRYPT_PARAMS = { N: SCRYPT_N, r: SCRYPT_R, p: SCRYPT_P, dkLen: SCRYPT_DKLEN, saltBytes: SCRYPT_SALT_BYTES, maxmem: SCRYPT_MAXMEM, allowedProfiles: ALLOWED_PROFILES, maxConcurrent: MAX_CONCURRENT_KDF };

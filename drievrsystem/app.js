@@ -135,13 +135,30 @@ function _bindLogout() {
   });
 }
 
+function _isAuthFailure(err){
+  if(!err) return false;
+  const msg = String(err.message || err.code || '').toLowerCase();
+  const text = String(err.message || '');
+  if (text.includes('غير مصرح') || text.includes('انتهت صلاحية الجلسة') || text.includes('المصادقة مطلوبة')) return true;
+  if (err.status === 401 || err.code === 'auth' || msg.includes('unauthorized') || msg.includes('401')) return true;
+  if (msg.includes('يجب تسجيل الدخول') || msg.includes('session required')) return true;
+  return false;
+}
+
 async function boot() {
   try {
-    await AuthModule.initialize();
+    const serverStatus = await AuthModule.initialize();
+    if (serverStatus && serverStatus.authenticated === false) {
+      try { localStorage.removeItem('session'); } catch {}
+    }
     const session = AuthModule.getSession();
     if (!session || !session.authenticated) {
-      window.location.href = 'login.html';
-      return;
+      if (serverStatus && serverStatus.authenticated === true) {
+        try { localStorage.setItem('session', JSON.stringify({authenticated:true, csrfToken: serverStatus.csrfToken||null})); } catch {}
+      } else {
+        window.location.href = 'login.html';
+        return;
+      }
     }
 
     initSidebarLayout();
@@ -194,6 +211,15 @@ async function boot() {
     });
 
   } catch (err) {
+    if (_isAuthFailure(err)) {
+      console.warn('[app] Auth expired during boot — redirecting to login', err.message);
+      try { localStorage.removeItem('session'); } catch {}
+      try { sessionStorage.clear(); } catch {}
+      if (!String(window.location.href || '').includes('login.html')) {
+        window.location.href = 'login.html';
+      }
+      return;
+    }
     console.error('[app] Boot failed:', err);
     const app = document.getElementById('app');
     if (app) {

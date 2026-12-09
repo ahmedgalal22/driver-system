@@ -84,6 +84,19 @@ export function closeDB(){
 }
 
 function initSchema(conn, fresh=false){
+  // Persistent login: auth_sessions must exist even on existing DBs (previous schema lacked it)
+  // Must be before any business tables so upgraded installs get persistence without recreation.
+  // Not part of STORES — excluded from backup/restore.
+  conn.exec(`
+    CREATE TABLE IF NOT EXISTS auth_sessions (
+      token TEXT PRIMARY KEY,
+      csrf TEXT NOT NULL,
+      expires_at INTEGER NOT NULL,
+      created_at INTEGER NOT NULL
+    ) STRICT;
+  `);
+  conn.exec(`CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires ON auth_sessions(expires_at);`);
+
   // Always ensure schema exists — do not early-return for existing DB
   // Incompatible old DBs are handled above in getDB() via one-time recreation
   // Enable FKs must be on
