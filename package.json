@@ -15,7 +15,7 @@
     "test:electron": "node --test tests/electron-*.test.js",
     "electron": "electron .",
     "electron:dev": "electron .",
-    "pre-dist": "node electron/validate-sidecar.js",
+    "pre-dist": "node electron/prepare-prod-modules.js && node electron/validate-backend-resources.js && node electron/validate-sidecar.js",
     "dist": "npm run pre-dist && electron-builder --win --x64",
     "dist:dir": "npm run pre-dist && electron-builder --win --x64 --dir",
     "postinstall": "electron-builder install-app-deps"
@@ -61,7 +61,7 @@
         ]
       },
       {
-        "from": "node_modules",
+        "from": "build/prod-node-modules",
         "to": "backend/node_modules",
         "filter": [
           "**/*"

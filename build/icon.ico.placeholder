@@ -1,5 +1,5 @@
-Placeholder for application icon.
-Replace with real 256x256 multi-res ICO before Windows build.
-Use: npx electron-icon-builder or convert PNG via ImageMagick.
-
-Expected: build/icon.ico, build/icon.png
+Real Windows ICO — multi-resolution (16/32/48/256) generated from build/icon.png
+Source: drievrsystem/wasel.png via build/icon.png (1200x250 logo centered on 1200x1200 white canvas)
+Generated: convert build/icon.png -background white -gravity center -extent 1200x1200 -resize 256x256 -define icon:auto-resize=256,48,32,16 build/icon.ico
+Verified: ICO header 00 00 01 00 04 00 (4 images), size 24K
+Expected: build/icon.ico (24K multi-res), build/icon.png (source)

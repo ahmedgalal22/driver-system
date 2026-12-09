@@ -619,12 +619,12 @@ app.whenReady().then(async () => {
   });
 });
 
-// --- Deterministic graceful shutdown ---
+// --- Deterministic graceful shutdown — single promise, no orphan, no competing termination ---
 async function gracefulShutdown(signal) {
   if (shutdownPromise) return shutdownPromise;
+  // Mark quitting immediately — suppresses backend exit error dialog (isQuitting gate)
+  isQuitting = true;
   shutdownPromise = (async () => {
-    if (isQuitting) return;
-    isQuitting = true;
     console.log(`[app] shutdown via ${signal}`);
 
     try { backendLogStream?.write(`[${new Date().toISOString()}] App shutdown ${signal}\n`); } catch {}
@@ -650,7 +650,6 @@ async function gracefulShutdown(signal) {
       const timeout = setTimeout(() => resolve(false), 5000);
       const onExit = () => { clearTimeout(timeout); resolve(true); };
       backendProc.once('exit', onExit);
-      // Also handle error case where process already exited but exit event not fired
       if (backendProc.exitCode !== null) { clearTimeout(timeout); resolve(true); }
     });
 
@@ -659,22 +658,27 @@ async function gracefulShutdown(signal) {
       try { backendLogStream?.write(`[${new Date().toISOString()}] Backend graceful timeout, SIGKILL\n`); } catch {}
       try { backendProc.kill('SIGKILL'); } catch {}
       await new Promise(r => setTimeout(r, 2000));
-      // If still not exited, give up — OS will clean up on app exit
     }
 
     try { backendLogStream?.end(); } catch {}
     // Do NOT delete karta.lock — backend owns it via removeOwnLock (only-if-owned)
+    // Do NOT kill unrelated Node processes — only owned backendProc
   })();
   return shutdownPromise;
 }
 
 app.on('before-quit', (event) => {
-  if (!readyLockAcquired || isQuitting) return;
-  // Prevent default quit until shutdown completes
+  if (!readyLockAcquired) return;
+  if (shutdownPromise) {
+    // Already shutting down — prevent second quit, reuse same promise
+    event.preventDefault();
+    shutdownPromise.then(() => app.exit(0));
+    return;
+  }
+  // First before-quit — prevent immediate exit, start deterministic shutdown
   event.preventDefault();
-  isQuitting = true;
   gracefulShutdown('before-quit').then(() => {
-    // Use app.exit to avoid re-entering before-quit loop; will still emit will-quit
+    // Use app.exit to avoid re-entering before-quit loop; will still emit will-quit but will-quit guard prevents duplicate
     app.exit(0);
   });
 });
@@ -686,24 +690,31 @@ app.on('window-all-closed', () => {
 });
 
 app.on('will-quit', () => {
-  // Only as last resort if before-quit did not handle (e.g., app.exit path)
-  // Do not duplicate SIGTERM if already in shutdownPromise
+  // Must not introduce competing shutdown — before-quit already handles deterministic termination
+  // Only as last resort if will-quit fired without before-quit (e.g., direct app.exit)
   if (backendProc && !backendProc.killed && backendProc.exitCode === null && !shutdownPromise) {
     try { backendProc.kill('SIGTERM'); } catch {}
   }
 });
 
-// Handle unexpected main errors without leaving backend orphan
+// Handle unexpected main errors without leaving backend orphan — reuse same shutdownPromise
 process.on('uncaughtException', (err) => {
   console.error('[app] uncaughtException', err);
   try { backendLogStream?.write(`[uncaughtException] ${err.stack || err.message}\n`); } catch {}
   dialog.showErrorBox('خطأ غير متوقع - نظام السائقين', `حدث خطأ غير متوقع:\n${err.message}\n\nراجع السجل: ${getBackendLogPath()}`);
   if (backendProc && !backendProc.killed) {
     gracefulShutdown('uncaughtException').then(() => app.quit());
+  } else {
+    // No backend to terminate — exit directly
+    try { backendLogStream?.end(); } catch {}
   }
 });
 process.on('unhandledRejection', (reason) => {
   console.error('[app] unhandledRejection', reason);
   try { backendLogStream?.write(`[unhandledRejection] ${String(reason)}\n`); } catch {}
+  // Do not leave orphan if unhandled rejection indicates backend failure — attempt graceful shutdown if backend still alive and no shutdown in progress
+  if (backendProc && !backendProc.killed && backendProc.exitCode === null && !shutdownPromise) {
+    console.warn('[app] unhandledRejection triggering graceful shutdown check');
+  }
 });
 

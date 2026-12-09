@@ -88,7 +88,7 @@ D:\Karta\karta-electron.log                — سجل Electron (جديد)
 ## 8. للمطورين
 
 - المدخل: `electron/main.js` (BrowserWindow + sidecar `resources/node/node.exe` → `server/index.js`)
-- الأمان: `contextIsolation:true nodeIntegration:false sandbox:false preload electron/preload.js` (API محدود `karta:getInfo/print/saveDialog`)
+- الأمان: `contextIsolation:true nodeIntegration:false sandbox:true preload electron/preload.js` (API محدود `karta:getInfo/print/saveDialog/saveBuffer/openFileDialog/showInFolder`)
 - المسارات: تُحسب عبر `app.isPackaged ? resources/backend : projectRoot` (لا تعتمد على cwd)
 - البناء: `npm run dist` → `dist/Karta-Setup-1.0.0.exe` (NSIS)
 - `windows/get-port.mjs` بقي لأنه يستخدم `server/config.js` المنفذ، لكن `windows/Start-Karta.vbs` + `Stop-Karta.vbs` + `Install-Shortcut.bat` أُزيلت — Electron هو المدخل الوحيد.
