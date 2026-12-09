@@ -6,6 +6,7 @@ import os from 'os';
 import crypto from 'crypto';
 import { fileURLToPath } from 'url';
 import { setupDownloadHandlers, attachWillDownloadListener } from './secure-downloads.js';
+import { isHealthReady } from './health.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -305,16 +306,9 @@ async function waitForBackendReady(port, timeoutMs = 30000) {
       const to = setTimeout(() => controller.abort(), 2000);
       const res = await fetch(url, { headers: { 'Cache-Control': 'no-cache' }, signal: controller.signal });
       clearTimeout(to);
-      if (res.ok) {
-        const j = await res.json().catch(() => null);
-        if (j && j.ok) {
-          isBackendReady = true;
-          return true;
-        }
-        if (j && typeof j.ok === 'boolean') {
-          isBackendReady = true;
-          return true;
-        }
+      if (isHealthReady(res.ok, await res.json().catch(() => null))) {
+        isBackendReady = true;
+        return true;
       }
     } catch {}
     await new Promise(r => setTimeout(r, 500));

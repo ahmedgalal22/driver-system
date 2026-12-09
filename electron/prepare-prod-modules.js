@@ -42,27 +42,38 @@ export function prepareProdModules() {
     throw new Error('No production deps found — package-lock.json may be missing or all dev');
   }
 
+  // Load lock for optional metadata
+  const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
+  const pkgsMeta = lock.packages || {};
+
   console.log(`[prepare-prod-modules] Production packages: ${prodPaths.length}`);
   rimraf(destRoot);
   fs.mkdirSync(destRoot, { recursive: true });
 
   let copied = 0;
+  const actuallyCopied = [];
   for (const pkgPath of prodPaths) {
     const src = path.join(root, pkgPath);
-    const dest = path.join(destRoot, pkgPath.replace(/^node_modules\//, ''));
+    const meta = pkgsMeta[pkgPath] || {};
+    const isOptional = meta.optional === true;
     if (!fs.existsSync(src)) {
-      console.warn(`[prepare-prod-modules] WARNING missing source ${pkgPath} — skipping (may be optional)`);
-      continue;
+      if (isOptional) {
+        console.warn(`[prepare-prod-modules] optional ${pkgPath} missing — skipping (platform ${process.platform})`);
+        continue;
+      }
+      throw new Error(`[prepare-prod-modules] required production package missing: ${pkgPath} → ${src} (not optional, lock expects it)`);
     }
+    const dest = path.join(destRoot, pkgPath.replace(/^node_modules\//, ''));
     copyRecursive(src, dest);
     copied++;
+    actuallyCopied.push(pkgPath);
   }
 
-  // Also write manifest for verification
+  // Manifest must represent actual staged set, not merely expected count
   const manifestPath = path.join(destRoot, '.production-manifest.json');
-  fs.writeFileSync(manifestPath, JSON.stringify({ generated: new Date().toISOString(), count: prodPaths.length, packages: prodPaths }, null, 2));
+  fs.writeFileSync(manifestPath, JSON.stringify({ generated: new Date().toISOString(), count: actuallyCopied.length, expectedCount: prodPaths.length, packages: actuallyCopied.slice().sort(), expectedPackages: prodPaths.slice().sort() }, null, 2));
   console.log(`[prepare-prod-modules] Copied ${copied}/${prodPaths.length} packages → ${path.relative(root, destRoot)}`);
-  return { copied, total: prodPaths.length, destRoot };
+  return { copied, total: prodPaths.length, actuallyCopied, destRoot };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
