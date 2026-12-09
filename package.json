@@ -86,7 +86,6 @@
         }
       ],
       "icon": "build/icon.ico",
-      "publisherName": "Karta",
       "artifactName": "Karta-Setup-${version}.${ext}"
     },
     "nsis": {
