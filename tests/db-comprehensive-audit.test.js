@@ -26,7 +26,8 @@ describe('Comprehensive DB audit (fresh + settlement_group_id)', () => {
 
   it('all 10 tables exist', () => {
     const tables = db.prepare("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name").all().map(r=>r.name).filter(t=>!t.startsWith('sqlite_'));
-    const expected = ['adminCredentials','drivers','loadPrices','mainCapitalTreasury','offices','receipt_rows','receipts','vehicleOwners','vehicle_ledger','vehicles'].sort();
+    // 10 business stores + auth_sessions (persistent login, not part of STORES/backup)
+    const expected = ['adminCredentials','auth_sessions','drivers','loadPrices','mainCapitalTreasury','offices','receipt_rows','receipts','vehicleOwners','vehicle_ledger','vehicles'].sort();
     assert.deepEqual(tables.sort(), expected);
   });
 
@@ -108,7 +109,8 @@ describe('Comprehensive DB audit (fresh + settlement_group_id)', () => {
     dbModule.closeDB();
     const db2=dbModule.getDB();
     const tables=db2.prepare("SELECT count(*) as c FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").get().c;
-    assert.equal(tables, 10);
+    // 10 business + auth_sessions = 11
+    assert.equal(tables, 11);
     // WAL still
     assert.equal(db2.prepare('PRAGMA journal_mode').get().journal_mode, 'wal');
   });

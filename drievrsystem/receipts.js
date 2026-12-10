@@ -215,35 +215,37 @@ function _uiRowToPersistedShape(row) {
 }
 
 /**
- * Persisted ReceiptRow → transient UI field values (read boundary).
- * Money is converted from cents to decimal at the read boundary.
+ * API ReceiptRow → transient UI field values (read boundary).
+ * API now returns EGP decimals (2dp), NOT cents. Do NOT toDecimal again.
+ * Backend stores cents, but GET /api/receipts/* already decimalizes.
  */
 function _persistedRowToUiShape(row, driverName = '') {
+  // Row from API is already EGP — use directly, just ensure number type and 0 default
+  const egp = (v) => (v===null||v===undefined||v===''? 0 : Number(v)||0);
   return {
     _type       : ROW_TYPES.DATA,
     kartano     : row.kartano ?? '',
     date        : row.date    ?? '',
-    driver_id   : row.driver_id ?? null,               // row's driver link (authoritative)
-    // Hidden form-carried value: preserves the Driver Details settlement price
-    // if the receipt itself is opened and re-saved. It is not receipt نولون.
-    driver_settlement_price: row.driver_settlement_price === null || row.driver_settlement_price === undefined
+    driver_id   : row.driver_id ?? null,
+    // Hidden form-carried value: preserves Driver Details settlement price
+    driver_settlement_price: row.driver_settlement_price === null || row.driver_settlement_price === undefined || row.driver_settlement_price === ''
       ? null
-      : Money.toDecimal(row.driver_settlement_price),
-    data        : row.driver_name || driverName || '', // persisted display denorm; driver_id map = fallback
+      : egp(row.driver_settlement_price),
+    data        : row.driver_name || driverName || '',
     car         : row.vehicle_plate || '',
     weight      : row.weight  ?? '',
     deficit     : row.deficit ?? '',
     office      : row.office      || '',
     loading     : row.loading     || '',
-    taktik      : row.destination || '',          // destination → الجهة
+    taktik      : row.destination || '',
     type        : row.type    ?? '',
-    noloon      : Money.toDecimal(row.driver_price ?? 0), // driver_price → نولون
-    ohda        : Money.toDecimal(row.advance ?? 0),      // advance     → عهدة
-    officeAmount: Money.toDecimal(row.officeAmount ?? 0), // مكتب (cents → decimal)
-    discount    : Money.toDecimal(row.discount ?? 0),
-    add         : Money.toDecimal(row.add ?? 0),
-    sarf        : Money.toDecimal(row.sarf ?? 0),
-    net         : Money.toDecimal(row.net  ?? 0),
+    noloon      : egp(row.driver_price),
+    ohda        : egp(row.advance),
+    officeAmount: egp(row.officeAmount),
+    discount    : egp(row.discount),
+    add         : egp(row.add),
+    sarf        : egp(row.sarf),
+    net         : egp(row.net),
   };
 }
 

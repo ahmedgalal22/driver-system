@@ -4,6 +4,7 @@ import path from 'path';
 import { DB_PATH, DATA_DIR, TMP_DB_PATH, ROLLBACK_DB_PATH, RESTORE_MARKER_PATH, isDriveAvailable, getDataDirDriveErrorMessage } from './config.js';
 import { normalizeRecordForStore } from './utils/normalize.js';
 import { quoteId, quoteTable, quoteColumn, validateColumn } from './utils/sql.js';
+import { Money } from './utils/money.js';
 
 let db = null;
 
@@ -315,6 +316,24 @@ export function normalizeForStore(store, payload){
   return normalizeRecordForStore(store, payload);
 }
 
+// Integer-cents validation for monetary columns — ensures DB write boundary rejects floats
+const MONETARY_COLUMNS = {
+  receipts: new Set(['total']),
+  receipt_rows: new Set(['driver_price','driver_settlement_price','advance','net','sarf','officeAmount','discount','add']),
+  vehicle_ledger: new Set(['amount']),
+  loadPrices: new Set(['price']),
+  mainCapitalTreasury: new Set(['amount']),
+};
+function assertStoreIntegerCents(store, record){
+  const cols = MONETARY_COLUMNS[store];
+  if(!cols) return;
+  for(const col of cols){
+    if(col in record){
+      Money.assertIntegerCents(record[col], `${store}.${col}`);
+    }
+  }
+}
+
 // Generic CRUD with driver normalization + timestamps
 export function dbAdd(store, payload){
   const dbc = getDB();
@@ -329,6 +348,9 @@ export function dbAdd(store, payload){
   if(store==='drivers' && !rec.id){
     rec.id = crypto.randomUUID();
   }
+
+  // Validate monetary fields are integer cents before INSERT
+  assertStoreIntegerCents(store, rec);
 
   const cols = Object.keys(rec);
   cols.forEach(c=> validateColumn(store, c));
@@ -410,6 +432,8 @@ export function dbUpdate(store, id, patch){
   merged.updated_at = Date.now();
   const cols = Object.keys(patch);
   cols.forEach(c=> validateColumn(store, c));
+  // Validate monetary integer cents on patch before UPDATE
+  assertStoreIntegerCents(store, patch);
   // always update updated_at
   const setClause = cols.map(c=> `${quoteId(c)}=?`).join(', ') + `, ${quoteId('updated_at')}=?`;
   const keyCol = store==='receipt_rows' ? 'row_id' : 'id';

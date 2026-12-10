@@ -10,7 +10,7 @@ function fmt(decimal){
 }
 function fmtCents(cents){ return fmt(toDecimal(cents)); }
 // All INTEGER-cent columns across the schema — used for API ↔ DB conversion
-const FIELDS=Object.freeze(['amount','total','remaining','balance','subtotal','deposit_total','withdraw_total','price','driver_settlement_price','driver_price','advance','net','sarf','officeAmount','discount','add','total']);
+const FIELDS=Object.freeze(['amount','total','remaining','balance','subtotal','deposit_total','withdraw_total','price','driver_settlement_price','driver_price','advance','net','sarf','officeAmount','discount','add']);
 function decimalizeRecord(record){
   if(!record||typeof record!=='object') return record;
   const out={...record};

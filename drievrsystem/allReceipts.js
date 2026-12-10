@@ -155,15 +155,9 @@ function normalizePersistedRow(row) {
 const _receiptRowsProjection = new Map();
 
 /**
- * Bridge one persisted ReceiptRow (persisted contract, money in CENTS:
- * { row_id, receipt_id, driver_id, vehicle_id, vehicle_plate, driver_price,
- *   loading, destination, office, advance, net, sarf, kartano, date,
- *   driver_name, weight, deficit, type, officeAmount,
- *   discount, add, row_order })
- * into the read-side vocabulary this page renders/prints (money in DECIMALS).
- * Mirrors the receipts.js read boundary. Every user-entered column is
- * persisted and restored here; rows saved before the contract restore
- * carry null for these columns → they render blank (no fabrication).
+ * Bridge API ReceiptRow (EGP decimals, already decimalized by GET /api/receipts/*)
+ * into page vocabulary. Do NOT Money.toDecimal — API already returns EGP.
+ * Previously this treated DB cents; contract now is EGP 2dp from API.
  */
 function _persistedRowToPageRow(row) {
   const destination = row.destination   || '';
@@ -171,8 +165,9 @@ function _persistedRowToPageRow(row) {
   const kartano     = row.kartano ?? '';
   const rowDate     = row.date    ?? '';
   const driverName  = row.driver_name || '';
+  const egp = (v) => (v===null||v===undefined||v===''? 0 : Number(v)||0);
   return {
-    _type        : row.row_type === 'separator' ? 'separator' : 'data', // forward-compat
+    _type        : row.row_type === 'separator' ? 'separator' : 'data',
     row_id       : row.row_id     ?? null,
     receipt_id   : row.receipt_id ?? null,
     row_order    : row.row_order  ?? null,
@@ -184,23 +179,19 @@ function _persistedRowToPageRow(row) {
     loading      : row.loading || '',
     taktik       : destination,
     direction    : destination,
-    // ── restored user-entered columns (persisted) ──
     kartano, kartaNo: kartano, karta: kartano,
     date: rowDate, rowdate: rowDate,
     data: driverName, driver: driverName,
     owner_name: '', notes: '',
     type: row.type ?? '',
     weight: row.weight ?? '', deficit: row.deficit ?? '',
-    // ── money: cents → decimals ──
-    discount: Money.toDecimal(row.discount ?? 0),
-    officeAmount: Money.toDecimal(row.officeAmount ?? 0),
-    add: Money.toDecimal(row.add ?? 0),
-    noloon: Money.toDecimal(row.driver_price ?? 0), // driver_price → نولون
-    ohda  : Money.toDecimal(row.advance ?? 0),      // advance     → عهدة
-    sarf  : Money.toDecimal(row.sarf ?? 0),
-    net   : Money.toDecimal(row.net  ?? 0),
-    // payment_status passes through untouched ('paid' | 'unpaid'; legacy
-    // rows without the field read as unpaid at the render boundary).
+    discount: egp(row.discount),
+    officeAmount: egp(row.officeAmount),
+    add: egp(row.add),
+    noloon: egp(row.driver_price),
+    ohda  : egp(row.advance),
+    sarf  : egp(row.sarf),
+    net   : egp(row.net),
     payment_status: row.payment_status === 'paid' ? 'paid' : 'unpaid',
   };
 }
@@ -557,7 +548,7 @@ function buildReceiptCardHtml(record, opts = {}) {
       </div>
       <div class="record-card__footer">
         <div><span>عدد الكارتات</span><strong>${kartaCount}</strong></div>
-        <div><span>الإجمالي</span><strong>${Money.fmtCents(record.total)}</strong></div>
+        <div><span>الإجمالي</span><strong>${Money.fmt(record.total ?? 0)}</strong></div>
       </div>
       ${noteHtml}
     </article>
@@ -779,7 +770,7 @@ function buildReceiptPrintBlock(record) {
       ${record.notes ? `<div style="margin-top:8px;padding:6px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:4px;font-size:9pt;"><strong style="color:#334155;">ملاحظة:</strong> <span style="color:#475569;">${esc(record.notes)}</span></div>` : ''}
       <div class="print-footer">
         <span>عدد الكارتات: <strong>${kartaCount}</strong></span>
-        <span>الإجمالي: <strong>${Money.fmtCents(record.total)}</strong></span>
+        <span>الإجمالي: <strong>${Money.fmt(record.total ?? 0)}</strong></span>
       </div>
     </section>
   `;
@@ -792,9 +783,8 @@ function buildReceiptPrintBlock(record) {
 //
 // Design contract:
 //   • Source of truth: the stored record object from STATE.receipts (never DOM).
-//   • Top-level money field (total) is stored as CENTS → Money.fmtCents().
-//   • Row-level numeric fields (net, ohda, noloon, officeAmount, sarf, add, discount, weight,
-//     deficit) are stored as DECIMALS → Money.fmt().
+//   • Record money fields (total + row amounts) are EGP decimals (API contract).
+//   • All money formatting uses Money.fmt() (decimal).
 //   • Separator rows (_type === 'separator') carry subtotal, notes — single-vehicle, no grouping.
 //     subtotal is a DECIMAL (not cents) — matches how getSnapshotCellRawValue
 //     handles separator rows.
@@ -995,11 +985,11 @@ function _receiptPrintBuildTableBody(rows, activeCols) {
  * _receiptPrintBuildTotalsRow(record, kartaCount)
  *
  * Renders the coloured totals strip at the bottom of the print page.
- * All top-level money values are CENTS in DB → Money.fmtCents().
+ * record.total is EGP decimal (API contract) → Money.fmt().
  * kartaCount is derived from record.row_count or counted from rows.
  */
 function _receiptPrintBuildTotalsRow(record, kartaCount) {
-  const total           = Money.fmtCents(record.total           ?? 0);
+  const total           = Money.fmt(record.total           ?? 0);
 
   const th = (label) => `<th style="background:#fff;color:#000;padding:4px 6px;border:1.5px solid #000;text-align:center;font-size:7pt;font-weight:700;">${label}</th>`;
   const td = (value) => `<td style="background:#fff;color:#000;padding:5px 6px;border:1.5px solid #000;text-align:center;font-size:11pt;font-weight:800;">${esc(value)}</td>`;

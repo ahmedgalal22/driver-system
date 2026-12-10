@@ -34,13 +34,21 @@ export const DBProvider = {
     const base = STORE_TO_PATH[store];
     if(!base) throw new Error(`Unknown store ${store}`);
     if(store==='receipt_rows'){
-      const all = await apiFetch('/api/receipts', {method:'GET'});
-      const rows = [];
-      for(const r of Array.isArray(all)?all:[]){
-        if(Array.isArray(r.rows)) rows.push(...r.rows);
-        else if(Array.isArray(r.receipt_rows)) rows.push(...r.receipt_rows);
+      // GET /api/receipts returns receipts[] without embedded rows (correct REST).
+      // Fetch rows via per-receipt /:id/rows and aggregate.
+      const receipts = await apiFetch('/api/receipts', {method:'GET'});
+      const allReceipts = Array.isArray(receipts) ? receipts : [];
+      const allRows = [];
+      // Parallel fetch all receipt rows — existing backend endpoint
+      const results = await Promise.all(allReceipts.map(r => {
+        const id = r?.id;
+        if(!id) return [];
+        return apiFetch(`/api/receipts/${encodeURIComponent(String(id))}/rows`, {method:'GET'}).catch(()=>[]);
+      }));
+      for(const rows of results){
+        if(Array.isArray(rows)) allRows.push(...rows);
       }
-      return rows;
+      return allRows;
     }
     return apiFetch(base, {method:'GET'});
   },
@@ -84,6 +92,15 @@ export const DBProvider = {
     return results;
   },
   async findByFields(store, filters){
+    if(store==='receipt_rows' && filters && filters.receipt_id){
+      // Use dedicated rows endpoint — avoids full aggregation
+      const id = String(filters.receipt_id);
+      const rows = await apiFetch(`/api/receipts/${encodeURIComponent(id)}/rows`, {method:'GET'}).catch(()=>[]);
+      // Apply any additional filters beyond receipt_id
+      const extra = Object.entries(filters).filter(([k])=> k!=='receipt_id');
+      if(!extra.length) return Array.isArray(rows)?rows:[];
+      return (Array.isArray(rows)?rows:[]).filter(r=> extra.every(([k,v])=> String(r[k])===String(v)));
+    }
     const all = await this.getAll(store);
     return all.filter(r=> Object.entries(filters||{}).every(([k,v])=> String(r[k])===String(v)));
   },
