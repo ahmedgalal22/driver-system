@@ -5,6 +5,7 @@ import { csrfRequired } from '../middleware/csrf.js';
 import { originRequired } from '../middleware/origin.js';
 import { quoteId, quoteTable } from '../utils/sql.js';
 import { sanitizeError } from '../utils/errors.js';
+import { Money } from '../utils/money.js';
 function canonicalizeRoutePlace(v){ return String(v??'').trim().replace(/\s+/g,' ').toLowerCase(); }
 function canonicalRouteKey(l,d){ const a=canonicalizeRoutePlace(l); const b=canonicalizeRoutePlace(d); if(!a||!b) return null; return `${a}|${b}`; }
 
@@ -13,13 +14,13 @@ router.use(authRequired);
 
 router.get('/', (req,res)=>{
   const all = dbGetAll('loadPrices');
-  res.json(all);
+  res.json(all.map(r=> Money.decimalizeRecord(r)));
 });
 
 router.get('/:id', (req,res)=>{
   const r=dbGetById('loadPrices', req.params.id);
   if(!r) return res.status(404).json({code:'not_found'});
-  res.json(r);
+  res.json(Money.decimalizeRecord(r));
 });
 
 router.post('/', originRequired, csrfRequired, (req,res)=>{
@@ -32,21 +33,27 @@ router.post('/', originRequired, csrfRequired, (req,res)=>{
   const canonical_route = canonicalRouteKey(l,d);
   const existing = dbGetAll('loadPrices').find(r=> String(r.canonical_route||'').toLowerCase()===canonical_route.toLowerCase());
   if(existing) return res.status(409).json({code:'duplicate', message:'route already exists'});
-  const numPrice = Number(price);
-  if(!Number.isFinite(numPrice)) return res.status(400).json({code:'validation', message:'price must be number'});
+  let cents;
   try{
-    const payload={ id: crypto.randomUUID(), loading:l, destination:d, canonical_loading, canonical_destination, canonical_route, price: Math.trunc(numPrice) };
+    cents = Money.parseEgpToCents(price, { label: 'price', minCents: 0 });
+  }catch(err){
+    return res.status(400).json({code:'validation', message: sanitizeError(err)});
+  }
+  try{
+    const payload={ id: crypto.randomUUID(), loading:l, destination:d, canonical_loading, canonical_destination, canonical_route, price: cents };
     const saved=dbAdd('loadPrices', payload);
-    res.status(201).json(saved);
+    res.status(201).json(Money.decimalizeRecord(saved));
   }catch(e){ res.status(400).json({code:'create', message: sanitizeError(e)}); }
 });
 
 router.put('/:id', originRequired, csrfRequired, (req,res)=>{
   const patch={};
   if(req.body.price!==undefined){
-    const n=Number(req.body.price);
-    if(!Number.isFinite(n)) return res.status(400).json({code:'validation', message:'price must be number'});
-    patch.price = Math.trunc(n);
+    try{
+      patch.price = Money.parseEgpToCents(req.body.price, { label: 'price', minCents: 0 });
+    }catch(err){
+      return res.status(400).json({code:'validation', message: sanitizeError(err)});
+    }
   }
   if(req.body.loading!==undefined || req.body.destination!==undefined){
     const curr=dbGetById('loadPrices', req.params.id);
@@ -63,7 +70,7 @@ router.put('/:id', originRequired, csrfRequired, (req,res)=>{
   }
   try{
     const updated=dbUpdate('loadPrices', req.params.id, patch);
-    res.json(updated);
+    res.json(Money.decimalizeRecord(updated));
   }catch(e){ res.status(404).json({code:'not_found', message: sanitizeError(e)}); }
 });
 

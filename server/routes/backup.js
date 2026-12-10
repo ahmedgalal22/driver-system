@@ -17,6 +17,7 @@ router.use(authRequired);
 
 const BACKUP_FORMAT_VERSION=2;
 const BACKUP_ENTRY_FORMAT='key-value-v1';
+const MONETARY_UNIT='EGP-cents'; // integer piastres; 150050 = 1500.50 EGP
 
 function stableJson(value){
   if(Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
@@ -80,7 +81,7 @@ router.get('/export', (req,res)=>{
     tableHashes[s]=perTableHash(rows, keyCol);
   }
   const backup={
-    _meta:{formatVersion:BACKUP_FORMAT_VERSION, entryFormat:BACKUP_ENTRY_FORMAT, databaseName:'karta.db', databaseVersion:1, exportedAt: new Date().toISOString(), storeNames, recordCounts, tableHashes},
+    _meta:{formatVersion:BACKUP_FORMAT_VERSION, entryFormat:BACKUP_ENTRY_FORMAT, databaseName:'karta.db', databaseVersion:1, exportedAt: new Date().toISOString(), storeNames, recordCounts, tableHashes, monetaryUnit: MONETARY_UNIT},
     stores
   };
   res.json(backup);
@@ -100,16 +101,39 @@ router.post('/export', originRequired, csrfRequired, (req,res)=>{
     tableHashes[s]=perTableHash(rows, keyCol);
   }
   const backup={
-    _meta:{formatVersion:BACKUP_FORMAT_VERSION, entryFormat:BACKUP_ENTRY_FORMAT, databaseName:'karta.db', databaseVersion:1, exportedAt: new Date().toISOString(), storeNames, recordCounts, tableHashes},
+    _meta:{formatVersion:BACKUP_FORMAT_VERSION, entryFormat:BACKUP_ENTRY_FORMAT, databaseName:'karta.db', databaseVersion:1, exportedAt: new Date().toISOString(), storeNames, recordCounts, tableHashes, monetaryUnit: MONETARY_UNIT},
     stores
   };
   res.json(backup);
 });
 
+function isIntegerCentsField(store, field){
+  // All monetary fields stored as INTEGER cents per schema
+  const moneyByStore={
+    receipts:['total'],
+    receipt_rows:['driver_price','driver_settlement_price','advance','net','sarf','officeAmount','discount','add'],
+    vehicle_ledger:['amount'],
+    loadPrices:['price'],
+    mainCapitalTreasury:['amount'],
+  };
+  return (moneyByStore[store]||[]).includes(field);
+}
+function validateIntegerCentsEntry(store, value){
+  for(const col of Object.keys(value)){
+    if(isIntegerCentsField(store, col)){
+      const v=value[col];
+      if(v===null || v===undefined) continue;
+      if(typeof v!=='number' || !Number.isInteger(v)) throw new Error(`backup field ${store}.${col} must be integer cents, got ${JSON.stringify(v)}`);
+      if(!Number.isSafeInteger(v)) throw new Error(`backup field ${store}.${col} exceeds safe integer`);
+    }
+  }
+}
 function validateBackup(backup){
   if(!backup || typeof backup!=='object') throw new Error('backup root must be object');
   if(!backup._meta || backup._meta.formatVersion!==2) throw new Error('unsupported formatVersion');
   if(backup._meta.entryFormat!==BACKUP_ENTRY_FORMAT) throw new Error('entryFormat unsupported');
+  if(!backup._meta.monetaryUnit) throw new Error('backup missing monetaryUnit');
+  if(backup._meta.monetaryUnit!==MONETARY_UNIT) throw new Error(`unsupported monetaryUnit: ${backup._meta.monetaryUnit}`);
   const storeNames=[...STORES].sort();
   const metaNames=[...(backup._meta.storeNames||[])].sort();
   if(JSON.stringify(metaNames)!==JSON.stringify(storeNames)) throw new Error('store set mismatch');
@@ -130,6 +154,7 @@ function validateBackup(backup){
       for(const col of Object.keys(norm.value)){
         validateColumn(s, col);
       }
+      validateIntegerCentsEntry(s, norm.value);
     }
   }
   const admin=backup.stores.adminCredentials;

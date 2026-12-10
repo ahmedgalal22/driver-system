@@ -105,6 +105,13 @@ const FIELDS = Object.freeze([
   'withdraw_total',
   'price', // karta settlement price (Driver Details) — stored in cents
   'driver_settlement_price', // persistent Driver Details Karta settlement price — stored in cents
+  'driver_price',
+  'advance',
+  'net',
+  'sarf',
+  'officeAmount',
+  'discount',
+  'add',
 ]);
 
 /**
@@ -126,6 +133,28 @@ function decimalizeRecord(record) {
 
 // ─── EXPORT ────────────────────────────────────────────────────────────────────
 
+function parseEgpToCents(value, { allowNull=false, allowZero=true, minCents=0, label='amount' }={}){
+  if(value===null || value===undefined){
+    if(allowNull) return null;
+    throw new Error(`${label} is required`);
+  }
+  if(typeof value==='string' && value.trim()===''){
+    if(allowNull) return null;
+    throw new Error(`${label} is required`);
+  }
+  const num=Number(value);
+  if(!Number.isFinite(num)) throw new Error(`${label} must be a finite number`);
+  const cents=Math.round(num*100);
+  if(!Number.isSafeInteger(cents)) throw new Error(`${label} exceeds safe integer range`);
+  if(!allowZero && cents<=0) throw new Error(`${label} must be greater than zero`);
+  if(cents<minCents) throw new Error(`${label} must not be negative`);
+  return cents;
+}
+function assertIntegerCents(value, label='amount'){
+  if(value===null || value===undefined) return;
+  if(typeof value!=='number' || !Number.isInteger(value)) throw new Error(`${label} must be integer cents`);
+  if(!Number.isSafeInteger(value)) throw new Error(`${label} exceeds safe integer`);
+}
 const Money = Object.freeze({
   toCents,
   toDecimal,
@@ -134,6 +163,8 @@ const Money = Object.freeze({
   fmtCents,
   decimalizeRecord,
   FIELDS,
+  parseEgpToCents,
+  assertIntegerCents,
 });
 
 export { Money };

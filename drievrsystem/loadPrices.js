@@ -67,8 +67,8 @@ function _renderRows(routes) {
         <td>${_esc(route.loading)}</td>
         <td>${_esc(route.destination)}</td>
         <td>${editing
-          ? `<input type="number" min="0" step="0.01" class="input input-sm load-price-edit" value="${_esc(Money.toDecimal(route.price))}">`
-          : `<strong>${_esc(Money.fmtCents(route.price))}</strong>`}</td>
+          ? `<input type="number" min="0" step="0.01" class="input input-sm load-price-edit" value="${_esc(Money.fmt(route.price))}">`
+          : `<strong>${_esc(Money.fmt(route.price))}</strong>`}</td>
         <td>
           ${editing
             ? `<button type="button" data-action="save-load-price" class="btn btn-primary btn-sm">حفظ</button>
@@ -111,13 +111,15 @@ function _bind() {
       return;
     }
     if (event.target.closest('[data-action="save-load-price"]')) {
-      const price = Money.toCents(row?.querySelector('.load-price-edit')?.value);
-      if (price < 0) {
-        const msg = document.getElementById('loadPricesMsg');
-        if (msg) { msg.textContent = '❌ السعر لا يمكن أن يكون سالباً'; msg.classList.add('is-visible'); }
-        return;
-      }
-      await LoadPriceRepository.updatePrice(id, price);
+        const rawPrice = row?.querySelector('.load-price-edit')?.value;
+        const numPrice = Number(rawPrice);
+        if (!Number.isFinite(numPrice) || numPrice < 0) {
+          const msg = document.getElementById('loadPricesMsg');
+          if (msg) { msg.textContent = '❌ السعر لا يمكن أن يكون سالباً'; msg.classList.add('is-visible'); }
+          return;
+        }
+        // Send EGP decimal; server converts to cents (1500.50 → 150050). Do NOT pre-convert to cents.
+        await LoadPriceRepository.updatePrice(id, Number(Money.round(numPrice)));
       _editingId = null;
       await loadLoadPrices();
       return;

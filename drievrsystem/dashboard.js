@@ -74,13 +74,16 @@ async function _getCapitalTransactions() {
 }
 
 async function _addCapitalTransaction(type, amount, note, date) {
-  const cents = Money.toCents(amount);
-  if (cents <= 0) throw new Error('❌ يجب أن يكون المبلغ أكبر من صفر');
+  const numAmount = Number(amount);
+  if (!Number.isFinite(numAmount) || numAmount <= 0) throw new Error('❌ يجب أن يكون المبلغ أكبر من صفر');
+  // Send EGP decimal; server converts to cents (e.g., 1500.50 → 150050)
+  const egpAmount = Money.round(numAmount);
+  if (egpAmount <= 0) throw new Error('❌ يجب أن يكون المبلغ أكبر من صفر');
 
   const payload = {
     id: _uuid(),
     type, // 'deposit' | 'withdraw'
-    amount: cents,
+    amount: egpAmount,
     note: String(note || '').trim() || (type === CAPITAL_ENTRY_TYPE.DEPOSIT ? 'إيداع رأس مال' : 'سحب رأس مال'),
     date: date || _todayISO(),
   };
@@ -784,19 +787,19 @@ async function _renderCapitalTreasury() {
 
   const transactions = await _getCapitalTransactions();
 
-  // Calculate Running Balance
-  let totalBalanceCents = 0;
+  // Calculate Running Balance — t.amount is now EGP decimal (server returns EGP)
+  let totalBalance = 0;
   for (const t of (transactions || [])) {
     if (t) {
       if (t.type === CAPITAL_ENTRY_TYPE.DEPOSIT) {
-        totalBalanceCents += Number(t.amount) || 0;
+        totalBalance += Number(t.amount) || 0;
       } else {
-        totalBalanceCents -= Number(t.amount) || 0;
+        totalBalance -= Number(t.amount) || 0;
       }
     }
   }
-  const currentBalanceDecimal = Money.toDecimal(totalBalanceCents);
-  balanceValEl.textContent = `${Money.fmt(currentBalanceDecimal)} جنيه`;
+  totalBalance = Money.round(totalBalance);
+  balanceValEl.textContent = `${Money.fmt(totalBalance)} جنيه`;
 
   // Apply Search Query Filter safely
   const query = (STATE.capitalSearchQuery || '').trim().toLowerCase();
@@ -807,7 +810,7 @@ async function _renderCapitalTreasury() {
         const hay = [
           t.date,
           typeLabel,
-          String(Money.toDecimal(t.amount)),
+          String(Number(t.amount)||0),
           t.note,
         ].join(' ').toLowerCase();
         return hay.includes(query);
@@ -829,7 +832,7 @@ async function _renderCapitalTreasury() {
   tableBody.innerHTML = filtered.map(t => {
     if (!t) return '';
     const isDeposit = t.type === CAPITAL_ENTRY_TYPE.DEPOSIT;
-    const amountFormatted = Money.fmt(Money.toDecimal(t.amount));
+    const amountFormatted = Money.fmt(Number(t.amount)||0);
     const typeLabel = isDeposit ? 'إيداع' : 'سحب';
     const labelClass = isDeposit ? 'dashboard-deposit-label' : 'dashboard-withdraw-label';
 

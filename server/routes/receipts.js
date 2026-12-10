@@ -11,12 +11,29 @@ import { DateUtils } from '../utils/dateUtils.js';
 const router = express.Router();
 router.use(authRequired);
 
+// --- Monetary helpers for consistent EGP ↔ cents contract ---
+// API uses EGP decimal, DB uses INTEGER cents.
+// Every monetary field listed here must go through Money.parseEgpToCents on write
+// and Money.decimalizeRecord (toDecimal) on read. No manual *100 anywhere else.
+const RECEIPT_ROW_MONEY_FIELDS = Object.freeze(['driver_price','advance','net','sarf','officeAmount','discount','add']);
+
+function toCentsEgp(value, label){
+  // Accepts EGP decimal (1500.50) or integer (100) — rounds to 2dp exactly via Math.round(*100)
+  // Example: 1500.555 → 150056, 1500.50 → 150050
+  return Money.parseEgpToCents(value, { label, minCents: 0 });
+}
+function toCentsEgpNullable(value, label){
+  if(value===null || value===undefined || (typeof value==='string' && value.trim()==='')) return null;
+  return Money.parseEgpToCents(value, { label, minCents: 0, allowNull:true });
+}
+
 router.get('/', (req,res)=>{
   const receipts = dbGetAll('receipts');
+  let out = receipts.map(r=> Money.decimalizeRecord(r));
   if(req.query.client_id) {
-    return res.json(receipts.filter(r=> String(r.client_id)===String(req.query.client_id)));
+    out = out.filter(r=> String(r.client_id)===String(req.query.client_id));
   }
-  res.json(receipts);
+  res.json(out);
 });
 
 router.get('/:id', (req,res)=>{
@@ -24,13 +41,13 @@ router.get('/:id', (req,res)=>{
   if(!r) return res.status(404).json({code:'not_found'});
   const db=getDB();
   const rows=db.prepare(`SELECT * FROM ${quoteTable('receipt_rows')} WHERE ${quoteId('receipt_id')}=? AND ${quoteId('deleted_at')} IS NULL`).all(req.params.id);
-  res.json({receipt:r, rows});
+  res.json({receipt: Money.decimalizeRecord(r), rows: rows.map(row=> Money.decimalizeRecord(row))});
 });
 
 router.get('/:id/rows', (req,res)=>{
   const db=getDB();
   const rows=db.prepare(`SELECT * FROM ${quoteTable('receipt_rows')} WHERE ${quoteId('receipt_id')}=? AND ${quoteId('deleted_at')} IS NULL`).all(req.params.id);
-  res.json(rows);
+  res.json(rows.map(row=> Money.decimalizeRecord(row)));
 });
 
 // ---- helpers for ledger atomicity (preserve financial.js semantics exactly) ----
@@ -42,8 +59,12 @@ function isSeparatorRow(row){
 }
 function normalizeDriverFK(v){ return v==null? null : String(v).trim() || null; }
 function _receiptCompanyAmount(row){
-  const net=Money.toCents(row.net ?? 0);
-  const sarf=Money.toCents(row.sarf ?? 0);
+  // row.net and row.sarf are already INTEGER cents (converted before DB insert)
+  // Do NOT re-convert via Money.toCents — that would double to 15005000.
+  const net = row.net ?? 0;
+  const sarf = row.sarf ?? 0;
+  // row.net/sarf should already be integer cents; validate
+  if(!Number.isInteger(net) || !Number.isInteger(sarf)) throw new Error('[receipt] company amount must be integer cents');
   const amount=net+sarf;
   if(!Number.isSafeInteger(net)||!Number.isSafeInteger(sarf)||!Number.isSafeInteger(amount) || Money.toCents(Money.toDecimal(amount))!==amount) throw new Error('[receipt] company amount exceeds safe precision');
   return amount;
@@ -90,7 +111,9 @@ function _buildReceiptRowCompanyChargePayload(row, office, receiptDate){
   };
 }
 function _buildReceiptRowVehicleBalancePayload(row, vehicle, receiptDate){
-  const netCents=Money.toCents(row.net ?? 0);
+  // row.net is already INTEGER cents
+  const netCents = row.net ?? 0;
+  if(!Number.isInteger(netCents)) throw new Error('[receipt] vehicle balance amount must be integer cents');
   const now=DateUtils.nowLocal();
   return {
     owner_id: String(vehicle.owner_id||''),
@@ -229,7 +252,7 @@ router.post('/', originRequired, csrfRequired, (req,res)=>{
     const receiptDate=data.receipt_date || data.receiptDate;
     if(!receiptDate || isNaN(Date.parse(receiptDate))) throw new Error('receipt_date must be valid ISO date');
     const recPayload={};
-    for(const c of ['id','client_id','client_type','client_name','receipt_date','total','notes']) {
+    for(const c of ['id','client_id','client_type','client_name','receipt_date','notes']) {
       if(c in data) recPayload[c]=data[c];
       // also support receipt_date alternative key already handled
     }
@@ -238,7 +261,12 @@ router.post('/', originRequired, csrfRequired, (req,res)=>{
     if(!recPayload.receipt_date && data.receiptDate) recPayload.receipt_date=data.receiptDate;
     recPayload.id = String(recPayload.id);
     if(recPayload.client_id) recPayload.client_id = String(recPayload.client_id);
-    // total will be recomputed later if needed; keep provided if exists but validate
+    // Convert monetary field total: EGP → cents with 2dp rounding
+    if('total' in data){
+      recPayload.total = toCentsEgp(data.total, 'total');
+    } else {
+      // if client omitted total, we will compute from rows after conversion; leave absent for now
+    }
     for(const c of Object.keys(recPayload)) validateColumn('receipts', c);
     const cols = Object.keys(recPayload);
     const ph = cols.map(()=>'?').join(',');
@@ -266,21 +294,34 @@ router.post('/', originRequired, csrfRequired, (req,res)=>{
       if(!rr.vehicle_id) throw new Error('vehicle_id required');
       rr.vehicle_id = String(rr.vehicle_id);
       rr.vehicle_plate = rr.vehicle_plate || null;
-      // monetary conversions: preserve cents semantics: if already cents integer large? Heuristic: if Money.toCents already applied in client, net will be integer cents; if decimal, toCents will convert. We trust Money.toCents for decimal values.
-      // Use helper: if field is number and is integer cents-like vs decimal, Money.toCents will double-convert incorrectly. So we detect: financial.js expects decimal then toCents. Server receives either decimal or cents. We handle both by checking if value is already integer cents but decimal would also be integer. To preserve, we treat supplied net as decimal if net <= 1e6 and fractional? Instead, we convert via Money.toCents if field is decimal not yet cents? Simpler: Assume client sends net in cents if via FinancialService, but integration test sends net 100 (interpreted as cents? Actually test sends net 100 meaning 100 cents? In receipt-row-vehicle-creation test, net 100 means 100.00 decimal? They use cents helper. Integration test sends net 100 as 100? Might be cents already. We will treat supplied net/sarf/advance/officeAmount/discount/add as already cents if they are integers and total context suggests cents. To avoid double conversion, we detect: if any monetary field has fractional part, it's decimal; if integer, treat as cents already? But Money.toCents(100) =10000, double. So integration test net 100 would become 10000 cents if converted. But integration test doesn't check ledger, only receipt. So ledger amount would be wrong but test would still pass? However vehicleBalance test expects 10000 cents for net 100.
-      // We adopt: if payload came via old integration test minimal, net 100 should become 10000 via toCents; so we must convert. For FinancialService path, net decimal 100.00 also toCents 10000. So toCents is correct for both if they send decimal. If they already send cents (e.g., 10000), toCents(10000)=1000000 huge error. But does any payload send cents? FinancialService sends cents via Money.toCents, but its servicePayload after _buildServicePayload goes through FinancialService again, which expects decimal? Wait FinancialService.createReceipt expects decimal payload (from receipts.js) and converts to cents internally. Our server receives servicePayload decimal, so toCents is correct. Integration test sends net 100 (maybe they intend 100 decimal = 10000 cents)? Hard to know. We'll implement: if row.net supplied, we compute netCents = Money.toCents(row.net); similarly sarf etc. That matches financial.js.
-      // Preserve raw receipt_rows values for DB (legacy integration test expects add=5 not 500). Ledger amounts are derived via Money.toCents separately.
-      // Keep rr fields as provided (no conversion) for audit fidelity; ledger helpers will convert.
-      // driver_settlement_price may be null — convert decimal to cents per financial semantics (original stores cents)
-      if(rr.driver_settlement_price!==null && rr.driver_settlement_price!==undefined && String(rr.driver_settlement_price).trim()!==''){
-        const dec = Number(rr.driver_settlement_price);
-        const cents = Money.toCents(dec);
-        if(!Number.isFinite(dec) || !Number.isFinite(cents) || !Number.isInteger(cents)){
-          throw new Error(`driver_settlement_price must be a finite numeric value`);
+      // --- MONETARY CONVERSION: EGP → cents for every receipt_rows money field ---
+      // API contract: client sends EGP decimal (e.g., 1500.50, 1500.555 → 1500.56 → 150056)
+      // Server stores INTEGER cents. All conversions happen here exactly once.
+      for(const field of RECEIPT_ROW_MONEY_FIELDS){
+        if(rr[field]===undefined || rr[field]===null || (typeof rr[field]==='string' && String(rr[field]).trim()==='')){
+          // allow missing → 0 cents (DEFAULT 0 in schema)
+          rr[field]=0;
+        } else {
+          try{
+            rr[field]=Money.parseEgpToCents(rr[field], { label: field, minCents: 0 });
+          }catch(err){
+            throw new Error(`${field} ${err.message}`);
+          }
         }
-        if(cents < 0) throw new Error(`driver_settlement_price must not be negative`);
-        rr.driver_settlement_price = cents;
-      } else rr.driver_settlement_price = null;
+      }
+      // driver_settlement_price may be null — convert EGP → cents, preserve null semantics
+      if(rr.driver_settlement_price!==undefined){
+        if(rr.driver_settlement_price===null || (typeof rr.driver_settlement_price==='string' && String(rr.driver_settlement_price).trim()==='')){
+          rr.driver_settlement_price=null;
+        } else {
+          const cents = toCentsEgpNullable(rr.driver_settlement_price, 'driver_settlement_price');
+          if(cents!==null && cents < 0) throw new Error(`driver_settlement_price must not be negative`);
+          rr.driver_settlement_price = cents;
+        }
+      } else {
+        // if not provided, leave as null (DB default)
+        if(rr.driver_settlement_price===undefined) rr.driver_settlement_price=null;
+      }
       // preserve other string fields
       rr.loading = rr.loading || null;
       rr.destination = rr.destination || null;
@@ -305,6 +346,14 @@ router.post('/', originRequired, csrfRequired, (req,res)=>{
       normalizedRows.push(rr);
     }
     if(normalizedRows.length===0) throw new Error('at least one data row required');
+    // If total was not provided, compute from sum of net cents (authoritative)
+    if(!('total' in recPayload)){
+      let sumCents=0;
+      for(const r of normalizedRows) sumCents+= Number(r.net)||0;
+      // Update the already-inserted receipt with computed total
+      db.prepare(`UPDATE ${quoteTable('receipts')} SET ${quoteId('total')}=?, ${quoteId('updated_at')}=? WHERE ${quoteId('id')}=?`).run(sumCents, Date.now(), data.id);
+      recPayload.total = sumCents;
+    }
     // insert rows
     for(const rr of normalizedRows){
       const dbRow={};
@@ -340,7 +389,7 @@ router.post('/', originRequired, csrfRequired, (req,res)=>{
     _syncHamolaFromRows(db, normalizedRows);
 
     // 4) ledger creation: company_charge + vehicle_balance per row (authoritative re-read)
-    const ledgerReceiptDate=recPayload.receipt_date;
+    const ledgerReceiptDate=recPayload.receipt_date || receiptDate;
     for(const row of normalizedRows){
       // company charge
       if(String(row.office||'').trim()){
@@ -365,7 +414,8 @@ router.post('/', originRequired, csrfRequired, (req,res)=>{
     db.exec('COMMIT');
     const saved = dbGetById('receipts', data.id);
     const savedRows=db.prepare(`SELECT * FROM ${quoteTable('receipt_rows')} WHERE ${quoteId('receipt_id')}=? AND ${quoteId('deleted_at')} IS NULL`).all(data.id);
-    res.status(201).json({receipt: saved, rows: savedRows});
+    // Return EGP decimals per contract — convert exactly once
+    res.status(201).json({receipt: saved ? Money.decimalizeRecord(saved) : saved, rows: savedRows.map(r=> Money.decimalizeRecord(r))});
   }catch(e){
     try{ db.exec('ROLLBACK'); }catch{}
     // preserve original error code for validation vs create
@@ -412,10 +462,18 @@ router.put('/:id', originRequired, csrfRequired, (req,res)=>{
       }
     }
 
-    // header patch (no ledger impact)
+    // header patch (no ledger impact) — convert monetary field total EGP→cents
     const headerPatch = {};
-    for (const k of ['client_id','client_type','client_name','receipt_date','total','notes']) {
+    for (const k of ['client_id','client_type','client_name','receipt_date','notes']) {
       if (k in incoming) headerPatch[k] = incoming[k];
+    }
+    if('total' in incoming){
+      try{
+        headerPatch.total = toCentsEgp(incoming.total, 'total');
+      }catch(err){
+        try{ db.exec('ROLLBACK'); }catch{};
+        return res.status(400).json({code:'validation', message: sanitizeError(err)});
+      }
     }
     if (Object.keys(headerPatch).length) {
       for (const c of Object.keys(headerPatch)) validateColumn('receipts', c);
@@ -428,10 +486,10 @@ router.put('/:id', originRequired, csrfRequired, (req,res)=>{
       db.exec('COMMIT');
       const updated = dbGetById('receipts', req.params.id);
       const updatedRows = db.prepare(`SELECT * FROM ${quoteTable('receipt_rows')} WHERE ${quoteId('receipt_id')}=? AND ${quoteId('deleted_at')} IS NULL`).all(req.params.id);
-      return res.json({receipt: updated, rows: updatedRows});
+      return res.json({receipt: updated ? Money.decimalizeRecord(updated) : updated, rows: updatedRows.map(r=> Money.decimalizeRecord(r))});
     }
 
-    // Normalize incoming rows similarly to POST (without ledger yet)
+    // Normalize incoming rows similarly to POST (without ledger yet) — with monetary conversion
     const normalizedIncoming=[];
     for(const raw of incomingRowsRaw){
       if(!raw || !raw.row_id) continue;
@@ -444,15 +502,23 @@ router.put('/:id', originRequired, csrfRequired, (req,res)=>{
       rr.driver_id=normalizeDriverFK(rr.driver_id);
       if(rr.vehicle_id) rr.vehicle_id=String(rr.vehicle_id);
       rr.vehicle_plate=rr.vehicle_plate||rr.car||null;
+      // Monetary fields: EGP → cents
+      for(const field of RECEIPT_ROW_MONEY_FIELDS){
+        if(rr[field]===undefined) continue; // leave undefined → not in allowed patch (keeps existing)
+        if(rr[field]===null || (typeof rr[field]==='string' && String(rr[field]).trim()==='')){
+          rr[field]=0;
+        } else {
+          try{ rr[field]=Money.parseEgpToCents(rr[field], { label: field, minCents: 0 }); }catch(err){ throw new Error(`${field} ${err.message}`); }
+        }
+      }
       // Convert driver_settlement_price decimal to cents (preserve financial semantics)
       if(rr.driver_settlement_price!==undefined){
         if(rr.driver_settlement_price===null || String(rr.driver_settlement_price).trim()==='') rr.driver_settlement_price=null;
         else {
-          const dec = Number(rr.driver_settlement_price);
-          const cents = Money.toCents(dec);
-          if(!Number.isFinite(dec) || !Number.isFinite(cents) || !Number.isInteger(cents)) throw new Error('driver_settlement_price must be a finite numeric value');
-          if(cents <0) throw new Error('driver_settlement_price must not be negative');
-          rr.driver_settlement_price = cents;
+          try{
+            const cents = Money.parseEgpToCents(rr.driver_settlement_price, { label: 'driver_settlement_price', minCents: 0 });
+            rr.driver_settlement_price = cents;
+          }catch(err){ throw new Error(`driver_settlement_price ${err.message}`); }
         }
       }
       rr.updated_at=Date.now();
@@ -611,7 +677,6 @@ router.put('/:id', originRequired, csrfRequired, (req,res)=>{
       if(String(srcRow.office||'').trim()){
         const office=getOfficeByName(db, srcRow.office);
         if(!office) throw new Error(`unknown office: ${srcRow.office}`);
-        // normalize monetary: srcRow.net/sarf already cents? Use _receiptCompanyAmount which expects cents
         const payload=_buildReceiptRowCompanyChargePayload(srcRow, office, newReceiptDate);
         const cols=Object.keys(payload);
         for(const c of cols) validateColumn('vehicle_ledger', c);
@@ -646,7 +711,7 @@ router.put('/:id', originRequired, csrfRequired, (req,res)=>{
       } else {
         try{ paymentDate=DateUtils.cairoTodayStrict(); }catch(e){
           console.error('[receipt update] cairoTodayStrict failed', e.message);
-          try{ db.exec('ROLLBACK'); }catch{}
+          try{ db.exec('ROLLBACK'); }catch{};
           return res.status(503).json({code:'timezone_unavailable', message:'خدمة تحديد تاريخ القاهرة غير متاحة'});
         }
       }
@@ -712,7 +777,7 @@ router.put('/:id', originRequired, csrfRequired, (req,res)=>{
     db.exec('COMMIT');
     const updated = dbGetById('receipts', req.params.id);
     const updatedRows = db.prepare(`SELECT * FROM ${quoteTable('receipt_rows')} WHERE ${quoteId('receipt_id')}=? AND ${quoteId('deleted_at')} IS NULL`).all(req.params.id);
-    res.json({receipt: updated, rows: updatedRows});
+    res.json({receipt: updated ? Money.decimalizeRecord(updated) : updated, rows: updatedRows.map(r=> Money.decimalizeRecord(r))});
   }catch(e){
     try{ db.exec('ROLLBACK'); }catch{}
     res.status(400).json({code:'update_receipt', message: sanitizeError(e)});
