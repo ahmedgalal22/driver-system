@@ -81,6 +81,6 @@ jobs:
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag $exe.FullName dist/Karta-Setup.sha256 --repo $env:GITHUB_REPOSITORY --clobber
           } else {
-            gh release create $tag $exe.FullName dist/Karta-Setup.sha256 --repo $env:GITHUB_REPOSITORY --title $title --notes $notes
+            gh release create $tag $exe.FullName dist/Karta-Setup.sha256 --repo $env:GITHUB_REPOSITORY --title $title --notes $notes --target $env:GITHUB_SHA
           }
           gh release view $tag --repo $env:GITHUB_REPOSITORY --json url,assets --jq '.url, (.assets[] | "\(.name) \(.size)")'
