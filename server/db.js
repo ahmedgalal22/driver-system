@@ -34,45 +34,120 @@ function ensureDataDir(){
   }
 }
 
-function isIncompatibleSchema(conn){
+// ── Forward schema migration (never destructive) ─────────────────────────
+// An existing database is upgraded in place. Karta never deletes a database
+// file to resolve a schema difference: when a migration cannot be applied
+// safely the server refuses to start and leaves the file untouched.
+
+const VEHICLE_LEDGER_MIGRATED_COLUMNS = [['settlement_group_id','TEXT'],['batch_id','TEXT']];
+const RECEIPTS_MIGRATED_COLUMNS = [['company_name','TEXT'],['company_phone','TEXT']];
+
+function listTableNames(conn){
+  try{ return conn.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r=>String(r.name)); }
+  catch{ return []; }
+}
+
+function tableColumns(conn, table){
+  try{ return conn.prepare(`PRAGMA table_info(${quoteId(table)})`).all().map(r=>String(r.name)); }
+  catch{ return []; }
+}
+
+function addMissingColumns(conn, table, defs){
+  const existing = tableColumns(conn, table);
+  const added = [];
+  for(const [name, type] of defs){
+    if(existing.includes(name)) continue;
+    conn.exec(`ALTER TABLE ${quoteId(table)} ADD COLUMN ${quoteId(name)} ${type}`);
+    added.push(name);
+  }
+  return added;
+}
+
+function vehicleLedgerTypeCheckList(conn){
+  const row = conn.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='vehicle_ledger'").get();
+  if(!row || !row.sql) return null;
+  const m = /CHECK\s*\(\s*type\s+IN\s*\(([^)]*)\)\s*\)/i.exec(String(row.sql));
+  return m ? m[1] : null;
+}
+
+function vehicleLedgerNeedsSettlementType(conn){
+  const list = vehicleLedgerTypeCheckList(conn);
+  if(list === null) return false; // no CHECK on type — nothing to widen
+  return !list.toLowerCase().includes('driver_karta_payment');
+}
+
+// SQLite cannot alter a CHECK constraint in place, so the table is rebuilt
+// with the same definition plus the missing allowed type. Every row and id is
+// copied across inside one transaction; a failure rolls the rebuild back.
+function rebuildVehicleLedgerForSettlementType(conn){
+  const row = conn.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='vehicle_ledger'").get();
+  const sql = String((row && row.sql) || '');
+  const widened = sql.replace(/CHECK\s*\(\s*type\s+IN\s*\(([^)]*)\)\s*\)/i, (full, list)=>
+    `CHECK(type IN (${String(list).trim()},'driver_karta_payment'))`);
+  if(widened === sql) throw new Error('cannot widen vehicle_ledger.type CHECK constraint');
+  const ddl = widened.replace(/CREATE\s+TABLE\s+(IF\s+NOT\s+EXISTS\s+)?["'`]?vehicle_ledger["'`]?/i, 'CREATE TABLE vehicle_ledger__migrating');
+  if(ddl === widened) throw new Error('cannot rebuild vehicle_ledger table definition');
+  const colList = tableColumns(conn, 'vehicle_ledger').map(c=> quoteId(c)).join(', ');
+  if(!colList) throw new Error('vehicle_ledger has no columns');
+  conn.exec('PRAGMA foreign_keys=OFF;');
   try{
-    const tables = conn.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r=>r.name);
-    if(!tables.includes('vehicle_ledger')) return false;
-    const cols = conn.prepare("PRAGMA table_info(vehicle_ledger)").all().map(r=>r.name);
-    if(cols.length===0) return false;
-    if(!cols.includes('settlement_group_id')) return true;
-    if(!cols.includes('batch_id')) return true;
-    const row = conn.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='vehicle_ledger'").get();
-    if(row && row.sql && !row.sql.includes('driver_karta_payment')) return true;
-    return false;
-  }catch{
-    return false;
+    conn.exec('BEGIN IMMEDIATE');
+    conn.exec(ddl);
+    conn.exec(`INSERT INTO vehicle_ledger__migrating (${colList}) SELECT ${colList} FROM vehicle_ledger;`);
+    conn.exec('DROP TABLE vehicle_ledger;');
+    conn.exec('ALTER TABLE vehicle_ledger__migrating RENAME TO vehicle_ledger;');
+    conn.exec('COMMIT');
+  }catch(e){
+    try{ conn.exec('ROLLBACK'); }catch{}
+    throw e;
+  }finally{
+    try{ conn.exec('PRAGMA foreign_keys=ON;'); }catch{}
   }
 }
 
-function deleteExistingDBFiles(){
-  for(const p of [DB_PATH, DB_PATH + '-wal', DB_PATH + '-shm', DB_PATH + '-journal', TMP_DB_PATH, ROLLBACK_DB_PATH, RESTORE_MARKER_PATH]){
-    try{ if(fs.existsSync(p)) fs.unlinkSync(p); }catch{}
+function migrateExistingSchema(conn){
+  const changes = [];
+  const tables = listTableNames(conn);
+  if(tables.length === 0) return changes;
+  const known = tables.filter(t=> STORES.includes(t) || t === 'auth_sessions');
+  if(known.length === 0) throw new Error('the file contains no Karta tables');
+  if(tables.includes('vehicle_ledger')){
+    const cols = tableColumns(conn, 'vehicle_ledger');
+    for(const required of ['id','type','amount']){
+      if(!cols.includes(required)) throw new Error(`vehicle_ledger is missing the required column "${required}"`);
+    }
+    if(vehicleLedgerNeedsSettlementType(conn)){
+      rebuildVehicleLedgerForSettlementType(conn);
+      changes.push('vehicle_ledger: type CHECK widened to allow driver_karta_payment (all rows preserved)');
+    }
+    const added = addMissingColumns(conn, 'vehicle_ledger', VEHICLE_LEDGER_MIGRATED_COLUMNS);
+    if(added.length) changes.push(`vehicle_ledger: added column(s) ${added.join(', ')}`);
   }
+  if(tables.includes('receipts')){
+    const added = addMissingColumns(conn, 'receipts', RECEIPTS_MIGRATED_COLUMNS);
+    if(added.length) changes.push(`receipts: added column(s) ${added.join(', ')}`);
+  }
+  return changes;
 }
 
 export function getDB(){
   if(db) return db;
   ensureDataDir();
   const exists = fs.existsSync(DB_PATH);
-  db = new DatabaseSync(DB_PATH);
-  db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
-  // Development stage: no production data to preserve — if old incompatible schema detected, recreate once
-  if(exists && isIncompatibleSchema(db)){
-    console.warn('[db] Detected incompatible schema (missing settlement_group_id/batch_id or outdated CHECK) — recreating database (one-time, development stage)');
-    try{ db.close(); }catch{}
-    db = null;
-    deleteExistingDBFiles();
-    db = new DatabaseSync(DB_PATH);
-    db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
-    initSchema(db, true);
-    return db;
+  const conn = new DatabaseSync(DB_PATH);
+  conn.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
+  if(exists){
+    let changes = [];
+    try{
+      changes = migrateExistingSchema(conn);
+    }catch(e){
+      try{ conn.close(); }catch{}
+      const base = e && e.message ? e.message : String(e);
+      throw new Error(`[db] Cannot upgrade the Karta database at "${DB_PATH}": ${base}. The database file was left in place and no data was deleted; the server will not start until this is resolved.`);
+    }
+    if(changes.length) console.warn('[db] Schema migration applied — ' + changes.join('; '));
   }
+  db = conn;
   initSchema(db, !exists);
   return db;
 }
@@ -177,6 +252,8 @@ function initSchema(conn, fresh=false){
       receipt_date TEXT,
       total INTEGER NOT NULL DEFAULT 0 CHECK(total >= 0),
       notes TEXT,
+      company_name TEXT,
+      company_phone TEXT,
       created_at INTEGER NOT NULL DEFAULT (unixepoch()),
       updated_at INTEGER,
       deleted_at INTEGER

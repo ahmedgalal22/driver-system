@@ -80,6 +80,18 @@ router.put('/:id', originRequired, csrfRequired, (req,res)=>{
           db.prepare(`UPDATE ${quoteTable('receipt_rows')} SET ${quoteId('office')}=?, ${quoteId('updated_at')}=? WHERE ${quoteId('row_id')}=?`).run(newName, Date.now(), r.row_id);
         }
       }
+      // The ledger keeps name snapshots for office entries; keep them in step
+      // with the rename so old and new receipts never show two names.
+      const ledgerRows = db.prepare(`SELECT * FROM ${quoteTable('vehicle_ledger')} WHERE ${quoteId('client_type')}='office'`).all();
+      for(const e of ledgerRows){
+        const sameId = String(e.client_id||'') === String(office.id);
+        const sameClientName = String(e.client_name||'').trim().toLowerCase() === oldLower;
+        if(!sameId && !sameClientName) continue;
+        const nextOwnerName = String(e.owner_name||'').trim().toLowerCase() === oldLower ? newName : e.owner_name;
+        const nextNote = (typeof e.note==='string' && office.name) ? e.note.split(office.name).join(newName) : e.note;
+        db.prepare(`UPDATE ${quoteTable('vehicle_ledger')} SET ${quoteId('client_name')}=?, ${quoteId('owner_name')}=?, ${quoteId('note')}=?, ${quoteId('updated_at')}=? WHERE ${quoteId('id')}=?`)
+          .run(newName, nextOwnerName, nextNote, Date.now(), e.id);
+      }
     }
     const updated=dbUpdate('offices', req.params.id, patch);
     db.exec('COMMIT');

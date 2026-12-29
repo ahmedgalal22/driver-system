@@ -252,13 +252,19 @@ router.post('/', originRequired, csrfRequired, (req,res)=>{
     const receiptDate=data.receipt_date || data.receiptDate;
     if(!receiptDate || isNaN(Date.parse(receiptDate))) throw new Error('receipt_date must be valid ISO date');
     const recPayload={};
-    for(const c of ['id','client_id','client_type','client_name','receipt_date','notes']) {
+    for(const c of ['id','client_id','client_type','client_name','receipt_date','notes','company_name','company_phone']) {
       if(c in data) recPayload[c]=data[c];
       // also support receipt_date alternative key already handled
     }
     // allow client sending receiptDate alias
     if(!recPayload.receipt_date && data.receipt_date) recPayload.receipt_date=data.receipt_date;
     if(!recPayload.receipt_date && data.receiptDate) recPayload.receipt_date=data.receiptDate;
+    // company_name / company_phone arrive from the receipt form; store them as sent
+    for(const c of ['company_name','company_phone']){
+      if(!(c in recPayload)) continue;
+      const v = recPayload[c];
+      recPayload[c] = (v===null || v===undefined) ? null : (String(v).trim() || null);
+    }
     recPayload.id = String(recPayload.id);
     if(recPayload.client_id) recPayload.client_id = String(recPayload.client_id);
     // Convert monetary field total: EGP → cents with 2dp rounding
@@ -464,8 +470,13 @@ router.put('/:id', originRequired, csrfRequired, (req,res)=>{
 
     // header patch (no ledger impact) — convert monetary field total EGP→cents
     const headerPatch = {};
-    for (const k of ['client_id','client_type','client_name','receipt_date','notes']) {
+    for (const k of ['client_id','client_type','client_name','receipt_date','notes','company_name','company_phone']) {
       if (k in incoming) headerPatch[k] = incoming[k];
+    }
+    for (const k of ['company_name','company_phone']) {
+      if (!(k in headerPatch)) continue;
+      const v = headerPatch[k];
+      headerPatch[k] = (v===null || v===undefined) ? null : (String(v).trim() || null);
     }
     if('total' in incoming){
       try{

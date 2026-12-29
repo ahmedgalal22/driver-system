@@ -62,7 +62,10 @@ router.get('/drivers/:driverId/balance', (req,res)=>{
   const db=getDB();
   const driver = db.prepare(`SELECT * FROM ${quoteTable('drivers')} WHERE ${quoteId('id')}=? AND ${quoteId('deleted_at')} IS NULL`).get(driverId);
   if(!driver) return res.status(404).json({code:'not_found', message: AR.driverNotFound});
-  const entries = db.prepare(`SELECT * FROM ${quoteTable('vehicle_ledger')} WHERE ${quoteId('owner_id')}=? AND ${quoteId('is_reversed')}=0 AND ${quoteId('deleted_at')} IS NULL`).all(driverId);
+  // Owner ruling: a karta settlement is charged to the vehicle only. It must
+  // never touch the driver's balance or his statement, so both endpoints read
+  // exactly the driver's own deposit/withdraw entries.
+  const entries = db.prepare(`SELECT * FROM ${quoteTable('vehicle_ledger')} WHERE ${quoteId('owner_id')}=? AND ${quoteId('type')} IN ('deposit','withdraw') AND ${quoteId('is_reversed')}=0 AND ${quoteId('deleted_at')} IS NULL`).all(driverId);
   // driver balance derived from owner_id = driverId, is_reversed false, same as financial.js _fetchLedgerEntries
   // Original _fetchLedgerEntries filters owner_id and is_reversed false, then sorts desc by date, but balance sums all
   let deposit_total=0, withdraw_total=0;
@@ -90,7 +93,10 @@ router.get('/drivers/:driverId/ledger', (req,res)=>{
   const db=getDB();
   const driver = db.prepare(`SELECT * FROM ${quoteTable('drivers')} WHERE ${quoteId('id')}=? AND ${quoteId('deleted_at')} IS NULL`).get(driverId);
   if(!driver) return res.status(404).json({code:'not_found', message: AR.driverNotFound});
-  const entries = db.prepare(`SELECT * FROM ${quoteTable('vehicle_ledger')} WHERE ${quoteId('owner_id')}=? AND ${quoteId('is_reversed')}=0 AND ${quoteId('deleted_at')} IS NULL`).all(driverId);
+  // Owner ruling: a karta settlement is charged to the vehicle only. It must
+  // never touch the driver's balance or his statement, so both endpoints read
+  // exactly the driver's own deposit/withdraw entries.
+  const entries = db.prepare(`SELECT * FROM ${quoteTable('vehicle_ledger')} WHERE ${quoteId('owner_id')}=? AND ${quoteId('type')} IN ('deposit','withdraw') AND ${quoteId('is_reversed')}=0 AND ${quoteId('deleted_at')} IS NULL`).all(driverId);
   // Sort asc for running balance, then reverse
   entries.sort((a,b)=> new Date(a.date||a.applied_at||a.created_at||0) - new Date(b.date||b.applied_at||b.created_at||0));
   let runningCents=0;
@@ -644,10 +650,119 @@ router.get('/offices/:officeId/balance', (req,res)=>{
 });
 
 // ── LEDGER INTEGRITY DIAGNOSTICS ─────────────────────────────────────────
+const _INTEGRITY_CHECKS = [
+  'ledger_amount_integer_cents',
+  'ledger_type_known',
+  'ledger_reference_exists',
+  'reversal_timestamp_present',
+  'receipt_total_matches_rows',
+  'receipt_row_vehicle_balance_leg',
+  'settlement_group_balanced',
+];
+
 router.get('/diagnostics/ledger-integrity', (req,res)=>{
-  // Minimal SQLite-backed diagnostics: return counts of invalid dates etc, mirroring financial.js integrity placeholder
-  // Diagnostics served via SQLite ledger queries
-  res.json({isValid:true, diagnostics:[], counts:{}});
+  // Real read-only integrity check over the stored ledger. Every finding is
+  // derived from rows in the database, so a broken ledger cannot report valid.
+  try{
+    const db=getDB();
+    const ledger = db.prepare(`SELECT * FROM ${quoteTable('vehicle_ledger')} WHERE ${quoteId('deleted_at')} IS NULL`).all();
+    const receipts = db.prepare(`SELECT * FROM ${quoteTable('receipts')} WHERE ${quoteId('deleted_at')} IS NULL`).all();
+    const rows = db.prepare(`SELECT * FROM ${quoteTable('receipt_rows')} WHERE ${quoteId('deleted_at')} IS NULL`).all();
+    const rowIds = new Set(rows.map(r=> String(r.row_id)));
+    const receiptIds = new Set(receipts.map(r=> String(r.id)));
+    const diagnostics = [];
+    const report = (severity, code, message, samples)=>{
+      if(!samples.length) return;
+      diagnostics.push({severity, code, message, count: samples.length, samples: samples.slice(0,10)});
+    };
+    const knownTypes = new Set(['deposit','withdraw','driver_karta_payment']);
+
+    report('error','ledger_amount_integer_cents',
+      'ledger amounts must be integer cents',
+      ledger.filter(e=> !Number.isInteger(Number(e.amount))).map(e=> ({id:e.id, amount:e.amount})));
+
+    report('error','ledger_type_known',
+      'ledger rows must use a known type',
+      ledger.filter(e=> !knownTypes.has(String(e.type))).map(e=> ({id:e.id, type:e.type})));
+
+    report('error','reversal_timestamp_present',
+      'a reversed ledger row must carry reversed_at',
+      ledger.filter(e=> Number(e.is_reversed)===1 && (e.reversed_at===null||e.reversed_at===undefined||e.reversed_at==='')).map(e=> ({id:e.id})));
+
+    report('error','ledger_reference_exists',
+      'an active receipt-row ledger entry must reference a live receipt row',
+      ledger.filter(e=>{
+        if(Number(e.is_reversed)!==0) return false;
+        const rt = String(e.reference_type||'');
+        if(!rt.startsWith('receipt_row')) return false;
+        return !rowIds.has(String(e.reference_id||''));
+      }).map(e=> ({id:e.id, reference_type:e.reference_type, reference_id:e.reference_id})));
+
+    // Receipt header total must equal the sum of its live rows' net amounts.
+    const netByReceipt = new Map();
+    for(const r of rows){
+      const id = String(r.receipt_id);
+      netByReceipt.set(id, (netByReceipt.get(id)||0) + (Number(r.net)||0));
+    }
+    report('error','receipt_total_matches_rows',
+      'receipt total must equal the sum of its rows',
+      receipts.filter(r=> netByReceipt.has(String(r.id)) && Number(r.total) !== netByReceipt.get(String(r.id)))
+        .map(r=> ({id:r.id, total:r.total, rows_total:netByReceipt.get(String(r.id))})));
+
+    // Each live row on an existing receipt needs exactly one active vehicle
+    // balance leg for its net amount.
+    const vehicleLegByRow = new Map();
+    for(const e of ledger){
+      if(Number(e.is_reversed)!==0) continue;
+      if(String(e.reference_type)!=='receipt_row_vehicle_balance') continue;
+      const k = String(e.reference_id);
+      if(!vehicleLegByRow.has(k)) vehicleLegByRow.set(k, []);
+      vehicleLegByRow.get(k).push(e);
+    }
+    const rowLegProblems = [];
+    for(const r of rows){
+      if(!receiptIds.has(String(r.receipt_id))) continue;
+      const legs = vehicleLegByRow.get(String(r.row_id)) || [];
+      if(legs.length!==1) { rowLegProblems.push({row_id:r.row_id, legs:legs.length, reason:'leg_count'}); continue; }
+      if(Number(legs[0].amount) !== (Number(r.net)||0)) rowLegProblems.push({row_id:r.row_id, leg_amount:legs[0].amount, row_net:r.net, reason:'amount'});
+    }
+    report('error','receipt_row_vehicle_balance_leg',
+      'each receipt row must have exactly one active vehicle balance leg matching its net',
+      rowLegProblems);
+
+    // A karta settlement moves money from the driver leg to the vehicle leg, so
+    // every settlement group must net to zero across its two legs.
+    const groups = new Map();
+    for(const e of ledger){
+      if(Number(e.is_reversed)!==0) continue;
+      if(String(e.reference_type)!=='receipt_row') continue;
+      const g = String(e.settlement_group_id||'');
+      if(!g) continue;
+      if(!groups.has(g)) groups.set(g, {sum:0, legs:0});
+      const acc = groups.get(g);
+      acc.sum += Number(e.amount)||0;
+      acc.legs += 1;
+    }
+    report('error','settlement_group_balanced',
+      'a settlement group must have two legs that net to zero',
+      [...groups.entries()].filter(([,v])=> v.legs!==2 || v.sum!==0).map(([g,v])=> ({settlement_group_id:g, legs:v.legs, sum:v.sum})));
+
+    const errors = diagnostics.filter(d=> d.severity==='error').length;
+    res.json({
+      isValid: errors===0,
+      diagnostics,
+      counts: {
+        receipts: receipts.length,
+        receipt_rows: rows.length,
+        ledger_entries: ledger.length,
+        checks_run: _INTEGRITY_CHECKS.length,
+        errors,
+        warnings: diagnostics.filter(d=> d.severity==='warning').length,
+      },
+    });
+  }catch(e){
+    res.status(500).json({code:'internal', message: AR.internal, isValid:false, diagnostics:[], counts:{}});
+  }
 });
 
 export default router;
