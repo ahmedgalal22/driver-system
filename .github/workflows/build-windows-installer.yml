@@ -1,0 +1,86 @@
+name: Build Windows installer
+
+# Builds the Karta NSIS installer on a Windows runner and publishes it as a
+# release asset (not an artifact, so it does not consume the artifact quota).
+
+on:
+  push:
+    branches:
+      - fix/karta-data-integrity
+    paths:
+      - 'server/**'
+      - 'drievrsystem/**'
+      - 'electron/**'
+      - 'resources/**'
+      - 'build/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/build-windows-installer.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-installer-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Use Node 22.22.3
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.3'
+
+      - name: Fetch the Windows Node sidecar
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Invoke-WebRequest -Uri https://nodejs.org/dist/v22.22.3/node-v22.22.3-win-x64.zip -OutFile node.zip
+          Expand-Archive node.zip -DestinationPath node-extract -Force
+          Copy-Item node-extract/node-v22.22.3-win-x64/node.exe resources/node/node.exe -Force
+          Remove-Item node.zip -Recurse -Force
+          Remove-Item node-extract -Recurse -Force
+          $v = & resources/node/node.exe -v
+          Write-Host "sidecar version: $v"
+          if ($v.Trim() -ne 'v22.22.3') { throw "sidecar is $v, expected v22.22.3" }
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Data-integrity tests
+        run: node --test tests/data-integrity-fixes.test.js
+
+      - name: Build the NSIS installer
+        run: npm run dist
+
+      - name: Publish the installer as a release asset
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $date = Get-Date -Format 'yyyy-MM-dd'
+          $tag = "v$version-$date"
+          $title = "نظام السائقين $version — $date"
+          $exe = Get-ChildItem dist/Karta-Setup-*.exe | Select-Object -First 1
+          if (-not $exe) { throw "no installer produced in dist/" }
+          Write-Host "installer: $($exe.Name) $($exe.Length) bytes"
+          $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()
+          "sha256: $hash" | Out-File dist/Karta-Setup.sha256 -Encoding ascii
+          $notes = "Windows x64 installer, built from $env:GITHUB_SHA on windows-latest.`n`nSHA256: $hash"
+          gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $exe.FullName dist/Karta-Setup.sha256 --repo $env:GITHUB_REPOSITORY --clobber
+          } else {
+            gh release create $tag $exe.FullName dist/Karta-Setup.sha256 --repo $env:GITHUB_REPOSITORY --title $title --notes $notes
+          }
+          gh release view $tag --repo $env:GITHUB_REPOSITORY --json url,assets --jq '.url, (.assets[] | "\(.name) \(.size)")'
