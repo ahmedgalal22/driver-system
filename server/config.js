@@ -2,25 +2,66 @@ import path from 'path';
 import os from 'os';
 import fs from 'fs';
 import crypto from 'crypto';
+import { probeKartaDatabase } from './utils/kartaDbProbe.js';
 
 /**
  * Resolve application data directory.
- * Priority: KARTA_DATA_DIR > DATA_DIR (legacy) > D:\Karta on Windows (never C:)
- * @param {object} opts - optional injection for tests: {env, platform}
+ * Priority: KARTA_DATA_DIR > DATA_DIR (legacy) > per-app folder %LOCALAPPDATA%\Karta on Windows
+ *
+ * The data folder is the app's own. It used to default to D:\Karta, a plain name
+ * on a whole drive that any other program could also use; the app then wrote its
+ * files into a folder it did not own and could collide with another system's
+ * karta.db. The default is now an app-specific, per-user folder.
+ *
+ * An installation that already keeps a real Karta database in the old default
+ * folder keeps using that folder exactly as it is: it is adopted, never moved,
+ * copied or deleted, so an update never makes someone's data invisible.
+ *
+ * @param {object} opts - optional injection for tests: {env, platform, homeDir, probe, legacyDirs}
  */
+export const APP_DIR_NAME = 'Karta';
+
+// Folders earlier versions used as the default. Only ever adopted, never written
+// to unless they already hold a Karta database, and never deleted.
+export const LEGACY_DEFAULT_DATA_DIRS = { win32: ['D:\\Karta'] };
+
+function defaultLocalAppDataDir(env, homeDir){
+  const raw = env.LOCALAPPDATA;
+  if (raw != null && String(raw).trim() !== '') return path.win32.resolve(String(raw).trim());
+  return path.win32.join(homeDir, 'AppData', 'Local');
+}
+
+/**
+ * The old default folder, but only when it already holds a real Karta database.
+ * A foreign or unreadable karta.db is left exactly where it is and is not used.
+ */
+export function findAdoptableLegacyDataDir(opts = {}){
+  const platform = opts.platform ?? process.platform;
+  const probe = opts.probe ?? probeKartaDatabase;
+  const dirs = opts.legacyDirs ?? LEGACY_DEFAULT_DATA_DIRS[platform] ?? [];
+  for (const dir of dirs){
+    const info = probe(path.win32.join(dir, 'karta.db'));
+    if (info && info.kind === 'karta') return path.win32.resolve(dir);
+  }
+  return null;
+}
+
 export function resolveDataDir(opts = {}) {
   const env = opts.env ?? process.env;
   const platform = opts.platform ?? process.platform;
+  const homeDir = opts.homeDir ?? os.homedir();
   const raw = env.KARTA_DATA_DIR ?? env.DATA_DIR;
   if (raw != null && String(raw).trim() !== '') {
     const trimmed = String(raw).trim();
     if (platform === 'win32') return path.win32.resolve(trimmed);
     return path.resolve(trimmed);
   }
-  // Default on Windows is D:\Karta — never C:\Users\...\AppData\Roaming\Karta
-  if (platform === 'win32') return path.win32.resolve('D:\\Karta');
-  // Non-Windows (CI/Linux): still D:\Karta literal to satisfy "no C: by default" assertion;
-  // real servers on Linux always set KARTA_DATA_DIR explicitly (tests do).
+  if (platform === 'win32') {
+    const adopted = findAdoptableLegacyDataDir({ ...opts, platform });
+    if (adopted) return adopted;
+    return path.win32.join(defaultLocalAppDataDir(env, homeDir), APP_DIR_NAME);
+  }
+  // Non-Windows (CI/Linux): real servers there always set KARTA_DATA_DIR explicitly (tests do).
   return 'D:\\Karta';
 }
 

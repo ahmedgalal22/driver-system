@@ -166,7 +166,8 @@ describe('1. schema migration preserves existing data', {concurrency: 1}, ()=>{
     let failed=false; let message='';
     try{ const srv=await startServer(dir); await stopServer(srv); }catch(e){ failed=true; message=String(e && e.message || e); }
     assert.ok(failed, 'server must refuse to start');
-    assert.match(message, /Cannot upgrade the Karta database/);
+    assert.match(message, /مش قاعدة بيانات نظام السائقين/);
+    assert.match(message, /left unchanged; no file was deleted/);
     const kept = withDB(dir, db=> db.prepare('SELECT count(*) c FROM something_else').get().c);
     assert.equal(kept, 1, 'the file must be left untouched');
   });

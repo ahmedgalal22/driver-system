@@ -52,7 +52,15 @@ async function getConfigHelpers() {
           if (platform === 'win32') return path.win32.resolve(trimmed);
           return path.resolve(trimmed);
         }
-        if (platform === 'win32') return path.win32.resolve('D:\\Karta');
+        // Same rule as server/config.js: the app's own folder, never a shared D:\Karta.
+        // This fallback only runs when importing server/config.js failed, so it does not
+        // look for an adoptable legacy database; the server does that itself.
+        if (platform === 'win32') {
+          const base = env.LOCALAPPDATA && String(env.LOCALAPPDATA).trim()
+            ? path.win32.resolve(String(env.LOCALAPPDATA).trim())
+            : path.win32.join(os.homedir(), 'AppData', 'Local');
+          return path.win32.join(base, 'Karta');
+        }
         return 'D:\\Karta';
       },
       getPort: (dataDir) => {
@@ -88,7 +96,12 @@ function resolveDataDirSync() {
     if (process.platform === 'win32') return path.win32.resolve(trimmed);
     return path.resolve(trimmed);
   }
-  if (process.platform === 'win32') return path.win32.resolve('D:\\Karta');
+  if (process.platform === 'win32') {
+    const base = process.env.LOCALAPPDATA && String(process.env.LOCALAPPDATA).trim()
+      ? path.win32.resolve(String(process.env.LOCALAPPDATA).trim())
+      : path.win32.join(os.homedir(), 'AppData', 'Local');
+    return path.win32.join(base, 'Karta');
+  }
   return 'D:\\Karta';
 }
 function isSafeDataDirPathSync(p) {
@@ -156,6 +169,9 @@ let backendDataDir = null;
 let isQuitting = false;
 let isBackendReady = false;
 let backendLogStream = null;
+// Last output from the backend process, so a startup refusal can be shown to the
+// user in its own words instead of a generic "the server stopped" box.
+let backendStderrTail = '';
 let shutdownPromise = null;
 
 // --- Backend lifecycle ---
@@ -207,7 +223,7 @@ async function startBackend() {
   await getConfigHelpers();
   backendDataDir = resolveDataDirSync();
   if (!isSafeDataDirPathSync(backendDataDir)) {
-    const msg = `مسار البيانات غير آمن أو يحتوي على رموز محظورة:\\n${backendDataDir}\\nالأحرف المحظورة: & | < > ^ " ' % ! \` ; $ ( ) [ ] { } * ?\\nاستخدم مسارًا بسيطًا مثل D:\\Karta أو E:\\Karta`;
+    const msg = `مسار البيانات غير آمن أو يحتوي على رموز محظورة:\\n${backendDataDir}\\nالأحرف المحظورة: & | < > ^ " ' % ! \` ; $ ( ) [ ] { } * ?\\nاستخدم مسارًا بسيطًا مثل %LOCALAPPDATA%\\Karta أو مسارًا على قرص آخر بدون رموز`;
     dialog.showErrorBox('خطأ - نظام السائقين - مسار غير آمن', msg);
     app.quit();
     return null;
@@ -272,6 +288,7 @@ async function startBackend() {
   });
   backendProc.stderr?.on('data', (data) => {
     const text = String(data);
+    backendStderrTail = (backendStderrTail + text).slice(-4000);
     try { backendLogStream?.write(text); } catch {}
     console.error(`[backend] ${text.trimEnd()}`);
   });
@@ -285,9 +302,16 @@ async function startBackend() {
     try { backendLogStream?.write(logMsg); } catch {}
     console.log(logMsg.trim());
     if (!isQuitting && code !== 0 && code !== null) {
-      const detail = `توقف الخادم بشكل غير متوقع (رمز ${code}).\\nراجع السجل: ${getBackendLogPath()}\\n\\nسيتم إغلاق التطبيق. أعد تشغيله.`;
+      const lastLine = backendStderrTail.split('\n').map(l=>l.trim()).filter(Boolean).pop() || '';
+      const reason = lastLine.replace(/^\[startup\]\s*/, '');
+      // Exit code 3 is the backend refusing to touch a database it cannot safely open.
+      const isDataRefusal = code === 3 && reason !== '';
+      const title = isDataRefusal ? 'خطأ - نظام السائقين - مشكلة في قاعدة البيانات' : 'خطأ - نظام السائقين - توقف الخادم';
+      const detail = isDataRefusal
+        ? `${reason}\n\nمسار البيانات: ${backendDataDir}\nالسجل الكامل: ${getBackendLogPath()}\n\nالتطبيق هيتقفل. مافيش أي بيانات اتمسحت.`
+        : `توقف الخادم بشكل غير متوقع (رمز ${code}).${reason ? `\n\nآخر رسالة من الخادم:\n${reason}` : ''}\n\nراجع السجل: ${getBackendLogPath()}\n\nسيتم إغلاق التطبيق. أعد تشغيله.`;
       try { backendLogStream?.end(); } catch {}
-      dialog.showErrorBox('خطأ - نظام السائقين - توقف الخادم', detail);
+      dialog.showErrorBox(title, detail);
       isQuitting = true;
       try { backendProc?.kill(); } catch {}
       app.quit();

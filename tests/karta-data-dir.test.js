@@ -7,24 +7,26 @@ import { spawn, spawnSync } from 'child_process';
 
 // Unit tests for config resolution (no server spawn)
 describe('Karta data directory — configurable storage location', () => {
-  it('default Windows path is D:\\Karta when no env on win32', async () => {
+  it('default Windows path is the app folder %LOCALAPPDATA%\\Karta, not a shared D:\\Karta', async () => {
     const { resolveDataDir } = await import('../server/config.js');
-    const got = resolveDataDir({ env: {}, platform: 'win32' });
-    // path.win32.resolve('D:\\Karta') === 'D:\\Karta'
-    assert.equal(got, path.win32.resolve('D:\\Karta'));
-    assert.ok(got.includes('D:'), 'default must be D:');
-    assert.ok(!got.includes('C:'), 'default must not be C:');
-    assert.ok(!String(got).includes('AppData'), 'default must not be AppData');
+    const got = resolveDataDir({
+      env: { LOCALAPPDATA: 'C:\\Users\\tester\\AppData\\Local' },
+      platform: 'win32',
+      probe: () => ({ kind: 'missing', tables: [] }),
+    });
+    assert.equal(got, path.win32.join('C:\\Users\\tester\\AppData\\Local', 'Karta'));
+    assert.ok(!got.toLowerCase().includes('roaming'), 'default must not be Roaming');
+    assert.notEqual(got, 'D:\\Karta', 'default must not be the shared D:\\Karta folder');
   });
 
-  it('default does not use C:\\Users\\...\\AppData\\Roaming\\Karta', async () => {
+  it('the old D:\\Karta default is adopted only when it already holds a Karta database', async () => {
     const { resolveDataDir } = await import('../server/config.js');
-    const gotWin = resolveDataDir({ env: {}, platform: 'win32' });
-    assert.ok(!gotWin.includes('C:'), 'win default must not be C:');
-    assert.ok(!gotWin.toLowerCase().includes('appdata'), 'win default must not be AppData');
-    const gotLinux = resolveDataDir({ env: {}, platform: 'linux' });
-    assert.ok(!String(gotLinux).includes('C:'), 'linux default must not be C:');
-    assert.equal(gotLinux, 'D:\\Karta', 'non-win default is also D:\\Karta literal (no C:)');
+    const env = { LOCALAPPDATA: 'C:\\Users\\tester\\AppData\\Local' };
+    const foreign = resolveDataDir({ env, platform: 'win32', probe: () => ({ kind: 'foreign', tables: ['customers'] }) });
+    assert.equal(foreign, path.win32.join('C:\\Users\\tester\\AppData\\Local', 'Karta'),
+      'a foreign karta.db in D:\\Karta must not be used');
+    const adopted = resolveDataDir({ env, platform: 'win32', probe: () => ({ kind: 'karta', tables: ['vehicle_ledger'] }) });
+    assert.equal(adopted, 'D:\\Karta', 'an existing installation keeps its data where it is');
   });
 
   it('KARTA_DATA_DIR E:\\Karta is respected (win32)', async () => {
@@ -134,12 +136,12 @@ describe('Karta data directory — configurable storage location', () => {
     assert.ok(msg2.includes('E:\\Karta'));
   });
 
-  it('no hardcoded C: fallback in config (no APPDATA/HOME usage for default)', async () => {
+  it('config default is the per-user app folder; the old D:\\Karta is only a legacy folder', async () => {
     const src = fs.readFileSync('server/config.js', 'utf8');
-    assert.ok(!src.includes('APPDATA'), 'config must not use APPDATA');
-    // Ensure default mentions D:\Karta
-    assert.ok(src.includes('D:\\Karta') || src.includes('D:\\\\Karta'), 'config must define D:\\Karta default');
     assert.ok(src.includes('KARTA_DATA_DIR'), 'config must support KARTA_DATA_DIR');
+    assert.ok(!src.includes('Roaming'), 'config must not use the Roaming profile folder');
+    assert.ok(src.includes('LOCALAPPDATA'), 'default must be the per-user app folder under %LOCALAPPDATA%');
+    assert.ok(src.includes('LEGACY_DEFAULT_DATA_DIRS'), 'the old default must exist only as an adoptable legacy folder');
   });
 });
 

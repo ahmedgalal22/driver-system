@@ -1,5 +1,5 @@
 import { createApp } from './app.js';
-import { PORT, EXPECTED_ORIGIN, DATA_DIR, PID_PATH, LOCK_PATH, isDriveAvailable, getDataDirDriveErrorMessage, isProductionSecureCookieEnabled as _isSecureEnabled, isValidPidString, isSafeDataDirPath, formatLockContent, parseLockContent, getExpectedScriptPath, normalizeScriptPathForMatch, isExpectedScriptInCmdline } from './config.js';
+import { PORT, EXPECTED_ORIGIN, DATA_DIR, DB_PATH, PID_PATH, LOCK_PATH, isDriveAvailable, getDataDirDriveErrorMessage, isProductionSecureCookieEnabled as _isSecureEnabled, isValidPidString, isSafeDataDirPath, formatLockContent, parseLockContent, getExpectedScriptPath, normalizeScriptPathForMatch, isExpectedScriptInCmdline } from './config.js';
 import { shouldWarnAboutInsecureProductionCookie } from './auth/store.js';
 import { getDB } from './db.js';
 import { performStartupRecovery as performBackupRecovery } from './routes/backup.js';
@@ -41,6 +41,14 @@ try{
   }
 }catch(e){
   const msg = e && e.message ? e.message : String(e);
+  if (e && e.code === 'KARTA_DB_REFUSED') {
+    // Data-safety refusal: the database was left exactly as it was. Never continue
+    // with a database the app could not open safely.
+    console.error('[startup] ' + msg);
+    console.error(`[startup] database=${DB_PATH} — left unchanged; no file was deleted`);
+    console.error('[startup] Fix: back up the data folder, then either point KARTA_DATA_DIR at another folder or ask for the database to be upgraded. Nothing was deleted.');
+    process.exit(3);
+  }
   console.error('[startup] recovery check failed:', msg);
   if (msg.includes('KARTA_DATA_DIR') || msg.includes('is unavailable') || msg.includes('Failed to create Karta data directory')) {
     console.error(`[startup] DATA_DIR=${DATA_DIR} — ${msg}`);

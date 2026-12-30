@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'fs';
-import path from 'path';
-import { DB_PATH, DATA_DIR, TMP_DB_PATH, ROLLBACK_DB_PATH, RESTORE_MARKER_PATH, isDriveAvailable, getDataDirDriveErrorMessage } from './config.js';
+import { DB_PATH, DATA_DIR, isDriveAvailable, getDataDirDriveErrorMessage } from './config.js';
+import { probeKartaDatabase } from './utils/kartaDbProbe.js';
 import { normalizeRecordForStore } from './utils/normalize.js';
 import { quoteId, quoteTable, quoteColumn, validateColumn } from './utils/sql.js';
 import { Money } from './utils/money.js';
@@ -38,6 +38,45 @@ function ensureDataDir(){
 // An existing database is upgraded in place. Karta never deletes a database
 // file to resolve a schema difference: when a migration cannot be applied
 // safely the server refuses to start and leaves the file untouched.
+// Nothing in this file deletes karta.db, its -wal/-shm/-journal side files, the
+// restore marker or a rollback copy. That is a hard rule, not a stage of the
+// project: data that belongs to the user is never removed to make the app start.
+
+export class KartaDatabaseRefusedError extends Error {
+  constructor(message, details = {}) {
+    super(message);
+    this.name = 'KartaDatabaseRefusedError';
+    this.code = 'KARTA_DB_REFUSED';
+    this.details = details;
+  }
+}
+
+const NOTHING_TOUCHED = 'التطبيق ما فتحش القاعدة وما لمش أي حاجة فيها، والملف زي ما هو.';
+
+function refuseForeignDatabase(info){
+  const kind = info && info.kind;
+  const head = kind === 'not-sqlite'
+    ? `الملف «${DB_PATH}» اسمه karta.db لكنه مش ملف قاعدة بيانات SQLite صالح.`
+    : `الملف «${DB_PATH}» اسمه karta.db لكنه مش قاعدة بيانات نظام السائقين (مفيهوش جداول النظام).`;
+  throw new KartaDatabaseRefusedError(
+    `${head} ${NOTHING_TOUCHED} انقل الملف ده بره الفولدر، أو غيّر مكان البيانات بمتغير KARTA_DATA_DIR، وبعدها شغّل التطبيق تاني.`,
+    { kind, path: DB_PATH, tables: (info && info.tables) || [] }
+  );
+}
+
+function assertKartaDatabaseFile(){
+  const info = probeKartaDatabase(DB_PATH);
+  if (info.kind === 'foreign' || info.kind === 'not-sqlite') refuseForeignDatabase(info);
+  return info;
+}
+
+function refuseOlderLayout(cause){
+  const base = cause && cause.message ? cause.message : String(cause);
+  throw new KartaDatabaseRefusedError(
+    `قاعدة البيانات في «${DB_PATH}» بترتيب جداول أقدم من الإصدار الحالي ومحتاجة ترقية، والترقية التلقائية ما نجحتش (${base}). القاعدة الأصلية زي ما هي ومافيش أي بيانات اتمسحت. اعمل نسخة احتياطية من الفولدر الأول، وبعدها كلّم الدعم لترقية القاعدة.`,
+    { kind: 'older-layout', path: DB_PATH, cause: base }
+  );
+}
 
 const VEHICLE_LEDGER_MIGRATED_COLUMNS = [['settlement_group_id','TEXT'],['batch_id','TEXT']];
 const RECEIPTS_MIGRATED_COLUMNS = [['company_name','TEXT'],['company_phone','TEXT']];
@@ -134,19 +173,26 @@ export function getDB(){
   if(db) return db;
   ensureDataDir();
   const exists = fs.existsSync(DB_PATH);
+  // Never write into a file that is not ours: a karta.db from another program
+  // in the same folder is left alone and the app refuses to start.
+  if(exists) assertKartaDatabaseFile();
   const conn = new DatabaseSync(DB_PATH);
-  conn.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
+  // Connection-level settings only (they do not touch the file), so a database
+  // that ends up refused is byte-for-byte what it was before the app started.
+  conn.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
   if(exists){
     let changes = [];
     try{
       changes = migrateExistingSchema(conn);
     }catch(e){
       try{ conn.close(); }catch{}
-      const base = e && e.message ? e.message : String(e);
-      throw new Error(`[db] Cannot upgrade the Karta database at "${DB_PATH}": ${base}. The database file was left in place and no data was deleted; the server will not start until this is resolved.`);
+      if(e && e.code === 'KARTA_DB_REFUSED') throw e;
+      refuseOlderLayout(e);
     }
     if(changes.length) console.warn('[db] Schema migration applied — ' + changes.join('; '));
   }
+  // Only after the file is known to be ours and upgraded do we switch it to WAL.
+  conn.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;');
   db = conn;
   initSchema(db, !exists);
   return db;
@@ -174,7 +220,8 @@ function initSchema(conn, fresh=false){
   conn.exec(`CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires ON auth_sessions(expires_at);`);
 
   // Always ensure schema exists — do not early-return for existing DB
-  // Incompatible old DBs are handled above in getDB() via one-time recreation
+  // An existing database is migrated forward in getDB(); an older layout that
+  // cannot be migrated is refused there and the server does not start.
   // Enable FKs must be on
   conn.exec('PRAGMA foreign_keys=ON;');
 
