@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'fs';
-import path from 'path';
-import { DB_PATH, DATA_DIR, TMP_DB_PATH, ROLLBACK_DB_PATH, RESTORE_MARKER_PATH, isDriveAvailable, getDataDirDriveErrorMessage } from './config.js';
+import { DB_PATH, DATA_DIR, isDriveAvailable, getDataDirDriveErrorMessage } from './config.js';
+import { probeKartaDatabase } from './utils/kartaDbProbe.js';
 import { normalizeRecordForStore } from './utils/normalize.js';
 import { quoteId, quoteTable, quoteColumn, validateColumn } from './utils/sql.js';
 import { Money } from './utils/money.js';
@@ -34,45 +34,166 @@ function ensureDataDir(){
   }
 }
 
-function isIncompatibleSchema(conn){
-  try{
-    const tables = conn.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r=>r.name);
-    if(!tables.includes('vehicle_ledger')) return false;
-    const cols = conn.prepare("PRAGMA table_info(vehicle_ledger)").all().map(r=>r.name);
-    if(cols.length===0) return false;
-    if(!cols.includes('settlement_group_id')) return true;
-    if(!cols.includes('batch_id')) return true;
-    const row = conn.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='vehicle_ledger'").get();
-    if(row && row.sql && !row.sql.includes('driver_karta_payment')) return true;
-    return false;
-  }catch{
-    return false;
+// ── Forward schema migration (never destructive) ─────────────────────────
+// An existing database is upgraded in place. Karta never deletes a database
+// file to resolve a schema difference: when a migration cannot be applied
+// safely the server refuses to start and leaves the file untouched.
+// Nothing in this file deletes karta.db, its -wal/-shm/-journal side files, the
+// restore marker or a rollback copy. That is a hard rule, not a stage of the
+// project: data that belongs to the user is never removed to make the app start.
+
+export class KartaDatabaseRefusedError extends Error {
+  constructor(message, details = {}) {
+    super(message);
+    this.name = 'KartaDatabaseRefusedError';
+    this.code = 'KARTA_DB_REFUSED';
+    this.details = details;
   }
 }
 
-function deleteExistingDBFiles(){
-  for(const p of [DB_PATH, DB_PATH + '-wal', DB_PATH + '-shm', DB_PATH + '-journal', TMP_DB_PATH, ROLLBACK_DB_PATH, RESTORE_MARKER_PATH]){
-    try{ if(fs.existsSync(p)) fs.unlinkSync(p); }catch{}
+const NOTHING_TOUCHED = 'التطبيق ما فتحش القاعدة وما لمش أي حاجة فيها، والملف زي ما هو.';
+
+function refuseForeignDatabase(info){
+  const kind = info && info.kind;
+  const head = kind === 'not-sqlite'
+    ? `الملف «${DB_PATH}» اسمه karta.db لكنه مش ملف قاعدة بيانات SQLite صالح.`
+    : `الملف «${DB_PATH}» اسمه karta.db لكنه مش قاعدة بيانات نظام السائقين (مفيهوش جداول النظام).`;
+  throw new KartaDatabaseRefusedError(
+    `${head} ${NOTHING_TOUCHED} انقل الملف ده بره الفولدر، أو غيّر مكان البيانات بمتغير KARTA_DATA_DIR، وبعدها شغّل التطبيق تاني.`,
+    { kind, path: DB_PATH, tables: (info && info.tables) || [] }
+  );
+}
+
+function assertKartaDatabaseFile(){
+  const info = probeKartaDatabase(DB_PATH);
+  if (info.kind === 'foreign' || info.kind === 'not-sqlite') refuseForeignDatabase(info);
+  return info;
+}
+
+function refuseOlderLayout(cause){
+  const base = cause && cause.message ? cause.message : String(cause);
+  throw new KartaDatabaseRefusedError(
+    `قاعدة البيانات في «${DB_PATH}» بترتيب جداول أقدم من الإصدار الحالي ومحتاجة ترقية، والترقية التلقائية ما نجحتش (${base}). القاعدة الأصلية زي ما هي ومافيش أي بيانات اتمسحت. اعمل نسخة احتياطية من الفولدر الأول، وبعدها كلّم الدعم لترقية القاعدة.`,
+    { kind: 'older-layout', path: DB_PATH, cause: base }
+  );
+}
+
+const VEHICLE_LEDGER_MIGRATED_COLUMNS = [['settlement_group_id','TEXT'],['batch_id','TEXT']];
+const RECEIPTS_MIGRATED_COLUMNS = [['company_name','TEXT'],['company_phone','TEXT']];
+
+function listTableNames(conn){
+  try{ return conn.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r=>String(r.name)); }
+  catch{ return []; }
+}
+
+function tableColumns(conn, table){
+  try{ return conn.prepare(`PRAGMA table_info(${quoteId(table)})`).all().map(r=>String(r.name)); }
+  catch{ return []; }
+}
+
+function addMissingColumns(conn, table, defs){
+  const existing = tableColumns(conn, table);
+  const added = [];
+  for(const [name, type] of defs){
+    if(existing.includes(name)) continue;
+    conn.exec(`ALTER TABLE ${quoteId(table)} ADD COLUMN ${quoteId(name)} ${type}`);
+    added.push(name);
   }
+  return added;
+}
+
+function vehicleLedgerTypeCheckList(conn){
+  const row = conn.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='vehicle_ledger'").get();
+  if(!row || !row.sql) return null;
+  const m = /CHECK\s*\(\s*type\s+IN\s*\(([^)]*)\)\s*\)/i.exec(String(row.sql));
+  return m ? m[1] : null;
+}
+
+function vehicleLedgerNeedsSettlementType(conn){
+  const list = vehicleLedgerTypeCheckList(conn);
+  if(list === null) return false; // no CHECK on type — nothing to widen
+  return !list.toLowerCase().includes('driver_karta_payment');
+}
+
+// SQLite cannot alter a CHECK constraint in place, so the table is rebuilt
+// with the same definition plus the missing allowed type. Every row and id is
+// copied across inside one transaction; a failure rolls the rebuild back.
+function rebuildVehicleLedgerForSettlementType(conn){
+  const row = conn.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='vehicle_ledger'").get();
+  const sql = String((row && row.sql) || '');
+  const widened = sql.replace(/CHECK\s*\(\s*type\s+IN\s*\(([^)]*)\)\s*\)/i, (full, list)=>
+    `CHECK(type IN (${String(list).trim()},'driver_karta_payment'))`);
+  if(widened === sql) throw new Error('cannot widen vehicle_ledger.type CHECK constraint');
+  const ddl = widened.replace(/CREATE\s+TABLE\s+(IF\s+NOT\s+EXISTS\s+)?["'`]?vehicle_ledger["'`]?/i, 'CREATE TABLE vehicle_ledger__migrating');
+  if(ddl === widened) throw new Error('cannot rebuild vehicle_ledger table definition');
+  const colList = tableColumns(conn, 'vehicle_ledger').map(c=> quoteId(c)).join(', ');
+  if(!colList) throw new Error('vehicle_ledger has no columns');
+  conn.exec('PRAGMA foreign_keys=OFF;');
+  try{
+    conn.exec('BEGIN IMMEDIATE');
+    conn.exec(ddl);
+    conn.exec(`INSERT INTO vehicle_ledger__migrating (${colList}) SELECT ${colList} FROM vehicle_ledger;`);
+    conn.exec('DROP TABLE vehicle_ledger;');
+    conn.exec('ALTER TABLE vehicle_ledger__migrating RENAME TO vehicle_ledger;');
+    conn.exec('COMMIT');
+  }catch(e){
+    try{ conn.exec('ROLLBACK'); }catch{}
+    throw e;
+  }finally{
+    try{ conn.exec('PRAGMA foreign_keys=ON;'); }catch{}
+  }
+}
+
+function migrateExistingSchema(conn){
+  const changes = [];
+  const tables = listTableNames(conn);
+  if(tables.length === 0) return changes;
+  const known = tables.filter(t=> STORES.includes(t) || t === 'auth_sessions');
+  if(known.length === 0) throw new Error('the file contains no Karta tables');
+  if(tables.includes('vehicle_ledger')){
+    const cols = tableColumns(conn, 'vehicle_ledger');
+    for(const required of ['id','type','amount']){
+      if(!cols.includes(required)) throw new Error(`vehicle_ledger is missing the required column "${required}"`);
+    }
+    if(vehicleLedgerNeedsSettlementType(conn)){
+      rebuildVehicleLedgerForSettlementType(conn);
+      changes.push('vehicle_ledger: type CHECK widened to allow driver_karta_payment (all rows preserved)');
+    }
+    const added = addMissingColumns(conn, 'vehicle_ledger', VEHICLE_LEDGER_MIGRATED_COLUMNS);
+    if(added.length) changes.push(`vehicle_ledger: added column(s) ${added.join(', ')}`);
+  }
+  if(tables.includes('receipts')){
+    const added = addMissingColumns(conn, 'receipts', RECEIPTS_MIGRATED_COLUMNS);
+    if(added.length) changes.push(`receipts: added column(s) ${added.join(', ')}`);
+  }
+  return changes;
 }
 
 export function getDB(){
   if(db) return db;
   ensureDataDir();
   const exists = fs.existsSync(DB_PATH);
-  db = new DatabaseSync(DB_PATH);
-  db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
-  // Development stage: no production data to preserve — if old incompatible schema detected, recreate once
-  if(exists && isIncompatibleSchema(db)){
-    console.warn('[db] Detected incompatible schema (missing settlement_group_id/batch_id or outdated CHECK) — recreating database (one-time, development stage)');
-    try{ db.close(); }catch{}
-    db = null;
-    deleteExistingDBFiles();
-    db = new DatabaseSync(DB_PATH);
-    db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
-    initSchema(db, true);
-    return db;
+  // Never write into a file that is not ours: a karta.db from another program
+  // in the same folder is left alone and the app refuses to start.
+  if(exists) assertKartaDatabaseFile();
+  const conn = new DatabaseSync(DB_PATH);
+  // Connection-level settings only (they do not touch the file), so a database
+  // that ends up refused is byte-for-byte what it was before the app started.
+  conn.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;');
+  if(exists){
+    let changes = [];
+    try{
+      changes = migrateExistingSchema(conn);
+    }catch(e){
+      try{ conn.close(); }catch{}
+      if(e && e.code === 'KARTA_DB_REFUSED') throw e;
+      refuseOlderLayout(e);
+    }
+    if(changes.length) console.warn('[db] Schema migration applied — ' + changes.join('; '));
   }
+  // Only after the file is known to be ours and upgraded do we switch it to WAL.
+  conn.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;');
+  db = conn;
   initSchema(db, !exists);
   return db;
 }
@@ -99,7 +220,8 @@ function initSchema(conn, fresh=false){
   conn.exec(`CREATE INDEX IF NOT EXISTS idx_auth_sessions_expires ON auth_sessions(expires_at);`);
 
   // Always ensure schema exists — do not early-return for existing DB
-  // Incompatible old DBs are handled above in getDB() via one-time recreation
+  // An existing database is migrated forward in getDB(); an older layout that
+  // cannot be migrated is refused there and the server does not start.
   // Enable FKs must be on
   conn.exec('PRAGMA foreign_keys=ON;');
 
@@ -177,6 +299,8 @@ function initSchema(conn, fresh=false){
       receipt_date TEXT,
       total INTEGER NOT NULL DEFAULT 0 CHECK(total >= 0),
       notes TEXT,
+      company_name TEXT,
+      company_phone TEXT,
       created_at INTEGER NOT NULL DEFAULT (unixepoch()),
       updated_at INTEGER,
       deleted_at INTEGER

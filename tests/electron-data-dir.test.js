@@ -8,10 +8,15 @@ describe('Electron vs Backend data directory resolution consistency', () => {
     return await import('../server/config.js');
   }
 
-  it('server config authoritative: Windows default D:\\Karta', async () => {
+  it('server config authoritative: Windows default is %LOCALAPPDATA%\\Karta', async () => {
     const { resolveDataDir } = await loadServerConfig();
-    const winDefault = resolveDataDir({ env: {}, platform: 'win32' });
-    assert.equal(winDefault, path.win32.resolve('D:\\Karta'), 'Windows default must be D:\\Karta');
+    const winDefault = resolveDataDir({
+      env: { LOCALAPPDATA: 'C:\\Users\\tester\\AppData\\Local' },
+      platform: 'win32',
+      probe: () => ({ kind: 'missing', tables: [] }),
+    });
+    assert.equal(winDefault, path.win32.join('C:\\Users\\tester\\AppData\\Local', 'Karta'),
+      'Windows default must be the app folder under %LOCALAPPDATA%');
   });
 
   it('server config: custom KARTA_DATA_DIR on Windows uses win32.resolve', async () => {
