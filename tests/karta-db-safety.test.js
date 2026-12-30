@@ -37,12 +37,12 @@ function sha(p){ return crypto.createHash('sha256').update(fs.readFileSync(p)).d
 
 // Runs a snippet in a fresh process: server modules read KARTA_DATA_DIR once, at
 // import time, so each data folder needs its own process.
-function runChild(dataDir, script){
+function runChild(dataDir, script, { cwd = ROOT, env = {} } = {}){
   return spawnSync(process.execPath, ['--no-warnings', '--input-type=module', '-e', script], {
-    cwd: ROOT,
+    cwd,
     encoding: 'utf8',
     timeout: 30000,
-    env: { ...process.env, KARTA_DATA_DIR: dataDir, DATA_DIR: '' },
+    env: { ...process.env, KARTA_DATA_DIR: dataDir, DATA_DIR: '', ...env },
   });
 }
 
@@ -348,6 +348,76 @@ describe('Karta data folder — the app\'s own folder, not a shared D:\\Karta', 
       probe: () => ({ kind: 'karta', tables: ['vehicle_ledger'] }),
     });
     assert.equal(got, 'E:\\KartaData');
+  });
+
+  it('a real Karta database in the old D:\\Karta folder is used as-is, and no other folder is created', () => {
+    const cwd = tmpDir();
+    const localAppData = path.join(cwd, 'localappdata');
+    // The old default folder, as the Windows path the code probes for it.
+    const legacyFile = path.join(cwd, 'D:\\Karta\\karta.db');
+
+    // A genuine Karta database (written by the app itself), then placed where the
+    // old version would have left it.
+    const seed = tmpDir();
+    const made = runChild(seed, `
+      const { getDB, closeDB } = await import(${DB_MODULE});
+      const db = getDB();
+      db.prepare("INSERT INTO vehicleOwners (id, vehicle_number, name) VALUES ('o1','77','صاحب قديم')").run();
+      closeDB();
+      console.log('ok');
+    `);
+    assert.equal(made.status, 0, made.stderr || made.stdout);
+    fs.copyFileSync(path.join(seed, 'karta.db'), legacyFile);
+    const before = sha(legacyFile);
+
+    // What the app resolves on Windows with that folder present.
+    const out = runChild('', `
+      const cfg = await import(${JSON.stringify('file://' + path.join(ROOT, 'server', 'config.js'))});
+      const fs = await import('node:fs');
+      const got = cfg.resolveDataDir({ platform:'win32', env:{ LOCALAPPDATA: ${JSON.stringify(localAppData)} } });
+      console.log(JSON.stringify({ got, localAppDataExists: fs.existsSync(${JSON.stringify(localAppData)}) }));
+    `, { cwd });
+
+    assert.equal(out.status, 0, out.stderr || out.stdout);
+    const res = JSON.parse(out.stdout.trim().split('\n').pop());
+    assert.equal(res.got, 'D:\\Karta', 'the app must keep using the database that is already there');
+    assert.equal(res.localAppDataExists, false, 'no other data folder may be created');
+    assert.equal(sha(legacyFile), before, 'the existing database must not be moved, copied or changed');
+  });
+
+  it('an older database in the adopted D:\\Karta folder is upgraded in place and keeps every row', () => {
+    const cwd = tmpDir();
+    const legacyDir = path.join(cwd, 'D:\\Karta');
+    fs.mkdirSync(legacyDir, { recursive: true });
+    const seed = tmpDir();
+    createOldLayoutDb(seed);
+    fs.copyFileSync(path.join(seed, 'karta.db'), path.join(legacyDir, 'karta.db'));
+
+    const out = runChild('D:\\Karta', `
+      const { getDB, closeDB } = await import(${DB_MODULE});
+      const db = getDB();
+      const cols = db.prepare("PRAGMA table_info(vehicle_ledger)").all().map(r=>r.name);
+      const ledgerRows = db.prepare("SELECT count(*) AS n FROM vehicle_ledger").get().n;
+      const receiptRows = db.prepare("SELECT count(*) AS n FROM receipts").get().n;
+      const owners = db.prepare("SELECT count(*) AS n FROM vehicle_ledger WHERE owner_name = 'صاحب أول'").get().n;
+      db.exec("INSERT INTO vehicle_ledger (owner_name, type, effect, amount) VALUES ('صاحب أول','driver_karta_payment','credit',1000)");
+      const afterInsert = db.prepare("SELECT count(*) AS n FROM vehicle_ledger").get().n;
+      closeDB();
+      console.log(JSON.stringify({ cols, ledgerRows, receiptRows, owners, afterInsert }));
+    `, { cwd });
+
+    assert.equal(out.status, 0, out.stderr || out.stdout);
+    const res = JSON.parse(out.stdout.trim().split('\n').pop());
+    assert.ok(res.cols.includes('settlement_group_id') && res.cols.includes('batch_id'), 'the upgrade runs in the adopted folder');
+    assert.equal(res.ledgerRows, 2, 'every ledger row survives');
+    assert.equal(res.receiptRows, 1, 'every receipt survives');
+    assert.equal(res.owners, 2, 'the rows keep their values');
+    assert.equal(res.afterInsert, 3, 'the widened CHECK accepts driver_karta_payment');
+    assert.ok(!fs.existsSync(path.join(cwd, 'localappdata')), 'nothing is written to another folder');
+    const upgraded = new DatabaseSync(path.join(legacyDir, 'karta.db'), { readOnly: true });
+    const cols = upgraded.prepare('PRAGMA table_info(vehicle_ledger)').all().map(c=>c.name);
+    upgraded.close();
+    assert.ok(cols.includes('settlement_group_id'), 'the same file in the old folder is the upgraded one');
   });
 
   it('adoption helper only ever returns a folder that holds a Karta database', () => {
