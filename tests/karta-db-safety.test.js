@@ -350,7 +350,7 @@ describe('Karta data folder — the app\'s own folder, not a shared D:\\Karta', 
     assert.equal(got, 'E:\\KartaData');
   });
 
-  it('a real Karta database in the old D:\\Karta folder is used as-is, and no other folder is created', () => {
+  it('a real Karta database in the old D:\\Karta folder is used as-is, and no other folder is created', { skip: process.platform === 'win32' ? 'needs a POSIX host: the old folder is created as a literal "D:\\Karta" path name' : false }, () => {
     const cwd = tmpDir();
     const localAppData = path.join(cwd, 'localappdata');
     // The old default folder, as the Windows path the code probes for it.
@@ -385,7 +385,7 @@ describe('Karta data folder — the app\'s own folder, not a shared D:\\Karta', 
     assert.equal(sha(legacyFile), before, 'the existing database must not be moved, copied or changed');
   });
 
-  it('an older database in the adopted D:\\Karta folder is upgraded in place and keeps every row', () => {
+  it('an older database in the adopted D:\\Karta folder is upgraded in place and keeps every row', { skip: process.platform === 'win32' ? 'needs a POSIX host: the old folder is created as a literal "D:\\Karta" path name' : false }, () => {
     const cwd = tmpDir();
     const legacyDir = path.join(cwd, 'D:\\Karta');
     fs.mkdirSync(legacyDir, { recursive: true });

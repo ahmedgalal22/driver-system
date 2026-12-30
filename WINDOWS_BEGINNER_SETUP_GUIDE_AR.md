@@ -5,7 +5,7 @@
 ## ما الجديد؟
 
 - **قبل:** كنت تحتاج `Node.js 22.22.3` + `npm ci` + `windows/Start-Karta.vbs` + `Install-Shortcut.bat` + متصفح خارجي.
-- **الآن:** حمّل **Karta Setup 1.0.0.exe** (مثبت ويندوز) → ثبّت →
+- **الآن:** حمّل **Karta Setup 1.0.1.exe** (مثبت ويندوز) → ثبّت →
   اختصارات سطح المكتب **نظام السائقين** + قائمة ابدأ تُنشأ تلقائيًا →
   النقر يفتح **نافذة تطبيق أصلية** (لا متصفح خارجي). الخادم والـ Node والـ SQLite مضمنة.
 
@@ -22,7 +22,7 @@
 - مساحة في قرص النظام لحسابك (افتراضيًا بياناتك في `%LOCALAPPDATA%\Karta`).
 
 ### خطوات التثبيت
-1. نزّل `Karta-Setup-1.0.0.exe` من صفحة الإصدارات (Releases) على GitHub:
+1. نزّل `Karta-Setup-1.0.1.exe` من صفحة الإصدارات (Releases) على GitHub:
    `https://github.com/ahmedgalal22/driver-system/releases`
 2. انقر نقرًا مزدوجًا على الملف →
    - إن ظهر تحذير SmartScreen (ناشر غير معروف) → اضغط **المزيد من المعلومات** → **تشغيل على أي حال** (لأن المثبت غير موقع بشهادة EV).
@@ -98,7 +98,7 @@
 - المدخل: `electron/main.js` (BrowserWindow + sidecar `resources/node/node.exe` → `server/index.js`)
 - الأمان: `contextIsolation:true nodeIntegration:false sandbox:true preload electron/preload.js` (API محدود `karta:getInfo/print/saveDialog/saveBuffer/openFileDialog/showInFolder`)
 - المسارات: تُحسب عبر `app.isPackaged ? resources/backend : projectRoot` (لا تعتمد على cwd)
-- البناء: `npm run dist` → `dist/Karta-Setup-1.0.0.exe` (NSIS)
+- البناء: `npm run dist` → `dist/Karta-Setup-1.0.1.exe` (NSIS)
 - `windows/get-port.mjs` بقي لأنه يستخدم `server/config.js` المنفذ، لكن `windows/Start-Karta.vbs` + `Stop-Karta.vbs` + `Install-Shortcut.bat` أُزيلت — Electron هو المدخل الوحيد.
 
 > **مراجع:** `server/config.js` (المنفذ والمسار), `server/index.js` (القفل والإغلاق), `server/db.js` (WAL/FK), `electron/main.js`, `electron/preload.js`, `docs/runtime.md`, `docs/recovery.md`.

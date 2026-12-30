@@ -1,6 +1,6 @@
 {
   "name": "karta-driver-system",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "نظام السائقين - تطبيق سطح مكتب مستقل",
   "main": "electron/main.js",
   "type": "module",
