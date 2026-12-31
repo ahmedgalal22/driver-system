@@ -6,20 +6,26 @@ import { probeKartaDatabase } from './utils/kartaDbProbe.js';
 
 /**
  * Resolve application data directory.
- * Priority: KARTA_DATA_DIR > DATA_DIR (legacy) > per-app folder %LOCALAPPDATA%\Karta on Windows
  *
- * The data folder is the app's own. It used to default to D:\Karta, a plain name
- * on a whole drive that any other program could also use; the app then wrote its
- * files into a folder it did not own and could collide with another system's
- * karta.db. The default is now an app-specific, per-user folder.
+ * Priority on Windows:
+ *   1. KARTA_DATA_DIR / DATA_DIR            — an explicit choice always wins
+ *   2. D:\Karta, but only when it already holds a real Karta database
+ *                                           — an existing installation keeps its data
+ *                                             exactly where it is (never moved or copied)
+ *   3. D:\KartaData                        — the app's own folder on a data drive
+ *   4. %LOCALAPPDATA%\Karta                 — automatic fallback when D: is missing or
+ *                                             not writable (logged, no error dialog)
  *
- * An installation that already keeps a real Karta database in the old default
- * folder keeps using that folder exactly as it is: it is adopted, never moved,
- * copied or deleted, so an update never makes someone's data invisible.
+ * The old default was D:\Karta, a plain name on a whole drive: any other program
+ * could use the same folder, and the app wrote into a folder it did not own. The
+ * default is now D:\KartaData, and a foreign karta.db in D:\Karta is ignored
+ * (and never touched) rather than adopted.
  *
- * @param {object} opts - optional injection for tests: {env, platform, homeDir, probe, legacyDirs}
+ * @param {object} opts - optional injection for tests:
+ *   {env, platform, homeDir, probe, dirWritable, log, legacyDirs}
  */
 export const APP_DIR_NAME = 'Karta';
+export const DEFAULT_WIN_DATA_DIR = 'D:\\KartaData';
 
 // Folders earlier versions used as the default. Only ever adopted, never written
 // to unless they already hold a Karta database, and never deleted.
@@ -29,6 +35,28 @@ function defaultLocalAppDataDir(env, homeDir){
   const raw = env.LOCALAPPDATA;
   if (raw != null && String(raw).trim() !== '') return path.win32.resolve(String(raw).trim());
   return path.win32.join(homeDir, 'AppData', 'Local');
+}
+
+/**
+ * Can the database live in this folder? A missing drive or a read-only folder is
+ * not an error — the app falls back to the per-user folder instead.
+ */
+export function isUsableDataDir(dir, platform = process.platform){
+  // A path for another OS cannot be probed for real; treat it as usable and let
+  // the real startup check report the truth on that machine.
+  if (platform !== process.platform) return true;
+  const isWinPath = /^[A-Za-z]:[\\/]/.test(dir);
+  if (isWinPath) {
+    const root = path.win32.parse(dir).root;
+    try { if (root && !fs.existsSync(root)) return false; } catch { return false; }
+  }
+  try {
+    if (fs.existsSync(dir)) { fs.accessSync(dir, fs.constants.W_OK); return true; }
+    fs.mkdirSync(dir, { recursive: true });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -50,6 +78,7 @@ export function resolveDataDir(opts = {}) {
   const env = opts.env ?? process.env;
   const platform = opts.platform ?? process.platform;
   const homeDir = opts.homeDir ?? os.homedir();
+  const log = opts.log ?? null;
   const raw = env.KARTA_DATA_DIR ?? env.DATA_DIR;
   if (raw != null && String(raw).trim() !== '') {
     const trimmed = String(raw).trim();
@@ -59,13 +88,18 @@ export function resolveDataDir(opts = {}) {
   if (platform === 'win32') {
     const adopted = findAdoptableLegacyDataDir({ ...opts, platform });
     if (adopted) return adopted;
-    return path.win32.join(defaultLocalAppDataDir(env, homeDir), APP_DIR_NAME);
+    const preferred = path.win32.resolve(DEFAULT_WIN_DATA_DIR);
+    const usable = (opts.dirWritable ?? isUsableDataDir)(preferred, platform);
+    if (usable) return preferred;
+    const fallback = path.win32.join(defaultLocalAppDataDir(env, homeDir), APP_DIR_NAME);
+    if (log) log(`[config] data folder "${preferred}" is not available on this machine; using "${fallback}" instead (nothing was deleted)`);
+    return fallback;
   }
   // Non-Windows (CI/Linux): real servers there always set KARTA_DATA_DIR explicitly (tests do).
   return 'D:\\Karta';
 }
 
-export const DATA_DIR = resolveDataDir();
+export const DATA_DIR = resolveDataDir({ log: (msg) => console.warn(msg) });
 
 function fnv1a(str){
   let h = 0x811c9dc5;

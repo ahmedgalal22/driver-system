@@ -25,7 +25,7 @@ if (!isDriveAvailable(DATA_DIR)) {
 
 // Validate DATA_DIR for injection safety
 if (!isSafeDataDirPath(DATA_DIR)) {
-  console.error(`[startup] KARTA_DATA_DIR contains unsafe characters: "${DATA_DIR}" — rejected to prevent command injection. Use a plain path like D:\\Karta or E:\\Karta without symbols & | < > ^ " % ! etc.`);
+  console.error(`[startup] KARTA_DATA_DIR contains unsafe characters: "${DATA_DIR}" — rejected to prevent command injection. Use a plain path like D:\\KartaData or E:\\KartaData without symbols & | < > ^ " % ! etc.`);
   process.exit(1);
 }
 
