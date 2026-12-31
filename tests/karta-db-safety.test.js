@@ -19,7 +19,7 @@ import crypto from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { probeKartaDatabase } from '../server/utils/kartaDbProbe.js';
-import { resolveDataDir, findAdoptableLegacyDataDir, LEGACY_DEFAULT_DATA_DIRS } from '../server/config.js';
+import { resolveDataDir, findAdoptableLegacyDataDir, isUsableDataDir, LEGACY_DEFAULT_DATA_DIRS, DEFAULT_WIN_DATA_DIR } from '../server/config.js';
 
 const ROOT = process.cwd();
 const created = [];
@@ -302,21 +302,46 @@ describe('Karta database safety — never destructive', () => {
 
 describe('Karta data folder — the app\'s own folder, not a shared D:\\Karta', () => {
 
-  it('Windows default is %LOCALAPPDATA%\\Karta', () => {
+  it('Windows default is the app\'s own folder D:\\KartaData', () => {
     const got = resolveDataDir({
       env: { LOCALAPPDATA: 'C:\\Users\\ahmed\\AppData\\Local' },
       platform: 'win32',
       probe: () => ({ kind: 'missing', tables: [] }),
+      dirWritable: () => true,
     });
-    assert.equal(got, 'C:\\Users\\ahmed\\AppData\\Local\\Karta');
+    assert.equal(got, 'D:\\KartaData');
+    assert.equal(DEFAULT_WIN_DATA_DIR, 'D:\\KartaData');
   });
 
-  it('falls back to %USERPROFILE%\\AppData\\Local when LOCALAPPDATA is not set', () => {
+  it('when D: is missing or not writable the app falls back to %LOCALAPPDATA%\\Karta and logs it', () => {
+    const logged = [];
+    const got = resolveDataDir({
+      env: { LOCALAPPDATA: 'C:\\Users\\ahmed\\AppData\\Local' },
+      platform: 'win32',
+      probe: () => ({ kind: 'missing', tables: [] }),
+      dirWritable: () => false,
+      log: (m) => logged.push(m),
+    });
+    assert.equal(got, 'C:\\Users\\ahmed\\AppData\\Local\\Karta');
+    assert.equal(logged.length, 1, 'the fallback is written to the log once');
+    assert.ok(logged[0].includes('D:\\KartaData'), 'the log names the folder it could not use');
+    assert.ok(logged[0].includes('C:\\Users\\ahmed\\AppData\\Local\\Karta'), 'the log names the fallback');
+    assert.ok(logged[0].includes('not available'));
+  });
+
+  it('isUsableDataDir reports a missing drive as unusable and a real folder as usable', () => {
+    const dir = tmpDir();
+    assert.equal(isUsableDataDir(dir), true);
+    assert.equal(isUsableDataDir('Z:\\KartaData'), false, 'a drive that does not exist is not usable');
+  });
+
+  it('the fallback uses %USERPROFILE%\\AppData\\Local when LOCALAPPDATA is not set', () => {
     const got = resolveDataDir({
       env: {},
       platform: 'win32',
       homeDir: 'C:\\Users\\ahmed',
       probe: () => ({ kind: 'missing', tables: [] }),
+      dirWritable: () => false,
     });
     assert.equal(got, 'C:\\Users\\ahmed\\AppData\\Local\\Karta');
   });
@@ -332,13 +357,14 @@ describe('Karta data folder — the app\'s own folder, not a shared D:\\Karta', 
     assert.deepEqual(probes, ['D:\\Karta\\karta.db'], 'only the old default folder is probed');
   });
 
-  it('a foreign karta.db in the old D:\\Karta folder is not adopted and not used', () => {
+  it('a foreign karta.db in the old D:\\Karta folder is ignored: the app uses D:\\KartaData', () => {
     const got = resolveDataDir({
       env: { LOCALAPPDATA: 'C:\\Users\\ahmed\\AppData\\Local' },
       platform: 'win32',
       probe: () => ({ kind: 'foreign', tables: ['customers'] }),
+      dirWritable: () => true,
     });
-    assert.equal(got, 'C:\\Users\\ahmed\\AppData\\Local\\Karta');
+    assert.equal(got, 'D:\\KartaData');
   });
 
   it('KARTA_DATA_DIR still wins over the default and over adoption', () => {

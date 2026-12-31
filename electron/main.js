@@ -56,6 +56,10 @@ async function getConfigHelpers() {
         // This fallback only runs when importing server/config.js failed, so it does not
         // look for an adoptable legacy database; the server does that itself.
         if (platform === 'win32') {
+          // The app's own folder on a data drive, with the per-user folder as the
+          // fallback when D: is missing. This path only runs when importing
+          // server/config.js failed; the server resolves the folder again itself.
+          try { if (fs.existsSync('D:\\')) return 'D:\\KartaData'; } catch {}
           const base = env.LOCALAPPDATA && String(env.LOCALAPPDATA).trim()
             ? path.win32.resolve(String(env.LOCALAPPDATA).trim())
             : path.win32.join(os.homedir(), 'AppData', 'Local');
@@ -86,9 +90,15 @@ async function getConfigHelpers() {
 
 // Helpers that delegate to authoritative config (sync wrappers after init)
 // For synchronous calls before async import, we provide inline fallback that will be corrected at runtime
+// Why the app ended up in the folder it uses (for example "D: is not available,
+// using the per-user folder"). Written to the log, never shown as a dialog.
+let dataDirNotice = '';
+
 function resolveDataDirSync() {
   // Try to use imported config if available, else fallback
-  if (_config && _config.resolveDataDir) return _config.resolveDataDir();
+  if (_config && _config.resolveDataDir) {
+    return _config.resolveDataDir({ log: (m) => { dataDirNotice = String(m); console.warn(m); } });
+  }
   const raw = process.env.KARTA_DATA_DIR ?? process.env.DATA_DIR;
   if (raw != null && String(raw).trim() !== '') {
     const trimmed = String(raw).trim();
@@ -97,6 +107,7 @@ function resolveDataDirSync() {
     return path.resolve(trimmed);
   }
   if (process.platform === 'win32') {
+    try { if (fs.existsSync('D:\\')) return 'D:\\KartaData'; } catch {}
     const base = process.env.LOCALAPPDATA && String(process.env.LOCALAPPDATA).trim()
       ? path.win32.resolve(String(process.env.LOCALAPPDATA).trim())
       : path.win32.join(os.homedir(), 'AppData', 'Local');
@@ -223,7 +234,7 @@ async function startBackend() {
   await getConfigHelpers();
   backendDataDir = resolveDataDirSync();
   if (!isSafeDataDirPathSync(backendDataDir)) {
-    const msg = `مسار البيانات غير آمن أو يحتوي على رموز محظورة:\\n${backendDataDir}\\nالأحرف المحظورة: & | < > ^ " ' % ! \` ; $ ( ) [ ] { } * ?\\nاستخدم مسارًا بسيطًا مثل %LOCALAPPDATA%\\Karta أو مسارًا على قرص آخر بدون رموز`;
+    const msg = `مسار البيانات غير آمن أو يحتوي على رموز محظورة:\\n${backendDataDir}\\nالأحرف المحظورة: & | < > ^ " ' % ! \` ; $ ( ) [ ] { } * ?\\nاستخدم مسارًا بسيطًا مثل D:\\KartaData أو مسارًا على قرص آخر بدون رموز`;
     dialog.showErrorBox('خطأ - نظام السائقين - مسار غير آمن', msg);
     app.quit();
     return null;
@@ -255,6 +266,7 @@ async function startBackend() {
     try { fs.mkdirSync(logDir, { recursive: true }); } catch {}
     backendLogStream = fs.createWriteStream(logPath, { flags: 'a' });
     backendLogStream.write(`\n[${new Date().toISOString()}] Electron ${APP_VERSION} starting backend node=${nodeBin} entry=${backendEntry} dataDir=${backendDataDir} port=${backendPort}\n`);
+    if (dataDirNotice) backendLogStream.write(`${dataDirNotice}\n`);
   } catch {}
 
   const env = {
